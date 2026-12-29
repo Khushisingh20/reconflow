@@ -1,6 +1,26 @@
-# Payment reconciliation in Java
+# ReconFlow · Payment Reconciliation Platform
 
-A synthetic ledger and a settlement report disagree. Which payments need investigation? This CLI emits one row per payment ID, using exact decimal comparison and deterministic ordering. No money moves.
+ReconFlow compares a payment ledger and settlement CSV using exact decimal comparison and deterministic ordering. The React dashboard and standalone Java CLI share the same reconciliation logic. No money moves.
+
+## Local dashboard
+
+Start PostgreSQL as described below. In a new PowerShell window at the project root, run the API on the dashboard's default local target.
+
+    .\mvnw.cmd spring-boot:run "-Dspring-boot.run.arguments=--server.address=127.0.0.1 --server.port=8081"
+
+In another terminal, use Node.js 22.12+ and npm.
+
+    cd frontend
+    npm.cmd ci
+    npm.cmd run dev
+
+Open [ReconFlow](http://127.0.0.1:5173). Choose New reconciliation and select the two CSVs in `samples`. Dashboard totals count transaction results across reports in the selected local calendar period. History includes all dates. CSV export always includes the entire report.
+
+Vite proxies same-origin `/api` requests in development and preview, so Spring needs no cross-origin permissions. To use a different backend, copy `frontend/.env.example` to `frontend/.env.local`, set `API_TARGET` to the backend origin and restart Vite. `VITE_API_BASE_URL` sets the browser API prefix at build time (default `/api/v1`). Never put credentials in frontend variables.
+
+Run `npm.cmd test` and `npm.cmd run build` in `frontend`. Use `npm.cmd run preview` to check the production build on port 4173.
+
+## Java CLI
 
 The Windows wrapper uses JDK 21 at `%USERPROFILE%\.jdks\payment-recon-21` when present. Elsewhere set JAVA_HOME to JDK 21. In PowerShell, build both JARs and run the tests with the Maven Wrapper. The first build downloads Maven and dependencies.
 
@@ -17,7 +37,7 @@ The API and integration tests require PostgreSQL. This PC has a user-local Postg
 
 On another machine, create databases `recon` and `recon_test` owned by a non-superuser login. Set `RECON_DB_USER` and `RECON_DB_PASSWORD` in the environment. Override `RECON_DB_URL` and `RECON_TEST_DB_URL` with separate JDBC URLs if needed. Tests write synthetic data to the test database. Flyway applies migrations from `src/main/resources/db/migration` on startup. Hibernate validates the schema. The standalone CLI still works without PostgreSQL.
 
-## REST API
+## Standalone REST API (default port 8080)
 
     .\mvnw.cmd spring-boot:run
 
