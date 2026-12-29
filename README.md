@@ -2,10 +2,23 @@
 
 A synthetic ledger and a settlement report disagree. Which payments need investigation? This CLI emits one row per payment ID, using exact decimal comparison and deterministic ordering. No money moves.
 
-Set JAVA_HOME to JDK 21. In PowerShell, run the JUnit 5 tests and build the executable JAR with the Maven Wrapper. The first build downloads Maven and dependencies.
+The Windows wrapper uses JDK 21 at `%USERPROFILE%\.jdks\payment-recon-21` when present. Elsewhere set JAVA_HOME to JDK 21. In PowerShell, build both JARs and run the tests with the Maven Wrapper. The first build downloads Maven and dependencies.
 
     .\mvnw.cmd clean package
-    & "$env:JAVA_HOME\bin\java.exe" -jar target/payment-recon-1.0.0.jar samples/ledger.csv samples/settlement.csv
+    $java = "$HOME\.jdks\payment-recon-21\bin\java.exe"
+    & $java -jar target/payment-recon-1.0.0.jar samples/ledger.csv samples/settlement.csv
+
+## REST API
+
+    .\mvnw.cmd spring-boot:run
+
+Open [Swagger UI](http://localhost:8080/swagger-ui.html) or [OpenAPI JSON](http://localhost:8080/v3/api-docs). In another terminal run
+
+    curl.exe -F ledger=@samples/ledger.csv -F settlement=@samples/settlement.csv http://localhost:8080/api/v1/reconciliations
+
+Each file may contain up to 1 MiB, with a 3 MiB total request limit. Invalid CSV or missing files return 400, oversized uploads 413, and unsupported request types 415. Counts apply once per ID. The samples produce one match, two mismatches (currency or amount), one duplicate, one missing ledger entry and one missing settlement entry.
+
+## CSV format and sample results
 
 For tests alone, run `.\mvnw.cmd test` (replaces `--test`). On Linux or macOS use `sh mvnw test`.
 

@@ -1,4 +1,5 @@
 <# : batch portion
+@IF EXIST "%USERPROFILE%\.jdks\payment-recon-21\bin\javac.exe" SET "JAVA_HOME=%USERPROFILE%\.jdks\payment-recon-21"
 @REM ----------------------------------------------------------------------------
 @REM Licensed to the Apache Software Foundation (ASF) under one
 @REM or more contributor license agreements.  See the NOTICE file
