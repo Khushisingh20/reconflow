@@ -1,0 +1,6 @@
+*.class
+target/
+.env*
+.idea/
+.vscode/
+local/
