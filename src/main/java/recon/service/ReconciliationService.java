@@ -5,14 +5,17 @@ import recon.model.Row;
 import recon.util.PaymentParser;
 
 import java.util.List;
+import java.util.Map;
 import java.util.TreeSet;
 
 public final class ReconciliationService {
     private ReconciliationService() {}
 
     public static List<Row> reconcile(List<String> ledger, List<String> settlement) {
-        var left = PaymentParser.parse(ledger);
-        var right = PaymentParser.parse(settlement);
+        return reconcile(PaymentParser.parse(ledger), PaymentParser.parse(settlement));
+    }
+
+    static List<Row> reconcile(Map<String, List<Payment>> left, Map<String, List<Payment>> right) {
         var ids = new TreeSet<>(left.keySet());
         ids.addAll(right.keySet());
         return ids.stream()

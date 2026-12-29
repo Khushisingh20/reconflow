@@ -2,7 +2,11 @@ export const labels = {
   MATCH: 'Matched', AMOUNT_MISMATCH: 'Amount mismatch', CURRENCY_MISMATCH: 'Currency mismatch',
   DUPLICATE_ID: 'Duplicate ID', MISSING_LEDGER: 'Missing ledger', MISSING_SETTLEMENT: 'Missing settlement',
 }
-export type Row = { id: string; status: keyof typeof labels }
+export type Payment = { currency: string; amount: string }
+export type Row = {
+  id: string; status: keyof typeof labels
+  ledger?: Payment[] | null; settlement?: Payment[] | null; difference?: string | null
+}
 export type Summary = {
   id: string; createdAt: string; status: 'MATCHED' | 'HAS_EXCEPTIONS'
   matchedCount: number; mismatchCount: number; duplicateCount: number
@@ -68,7 +72,8 @@ export function totals(rows: Summary[]) {
   return { matched, mismatch, duplicate, missing, unmatched, total: matched + unmatched }
 }
 
-export function csv(rows: Row[]) {
+export function csv(rows: Row[], exceptionsOnly = false) {
   // The API only accepts alphanumeric-leading IDs with letters, digits, hyphens and underscores.
-  return 'id,status\r\n' + rows.map(row => row.id + ',' + row.status + '\r\n').join('')
+  return 'id,status\r\n' + rows.filter(row => !exceptionsOnly || row.status !== 'MATCH')
+    .map(row => row.id + ',' + row.status + '\r\n').join('')
 }

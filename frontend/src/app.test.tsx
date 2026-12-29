@@ -40,6 +40,35 @@ it('exports sorted results in the CLI CSV format',()=>{
   expect(csv(report.results)).toBe('id,status\r\nA1,MATCH\r\nB2,DUPLICATE_ID\r\nAB3,MISSING_LEDGER\r\n')
 })
 
+it('exports exceptions across pages without matches',()=>{
+  expect(csv(report.results,true)).toBe('id,status\r\nB2,DUPLICATE_ID\r\nAB3,MISSING_LEDGER\r\n')
+})
+
+it('paginates and resets the page after filtering',()=>{
+  const results=Array.from({length:23},(_,i)=>({...report.results[0],id:'ID-'+i}))
+  render(<Transactions report={{...report,results}}/>)
+  fireEvent.click(screen.getByLabelText('Next page'))
+  expect(screen.getByText('ID-22')).toBeTruthy()
+  expect(screen.queryByText('ID-0')).toBeNull()
+  fireEvent.change(screen.getByLabelText('Search transaction ID'),{target:{value:'ID-0'}})
+  expect(screen.getByText('ID-0')).toBeTruthy()
+  expect(screen.getAllByText('Unavailable')).toHaveLength(2)
+})
+
+it('renders exact decimal strings and distinguishes missing from duplicate records',()=>{
+  const payment={amount:'99999999999999.98',currency:'USD'}
+  const results=[
+    {...report.results[0],ledger:[payment],settlement:[payment],difference:'0.00'},
+    {...report.results[1],ledger:[payment,payment],settlement:[],difference:null},
+  ]
+  render(<Transactions report={{...report,results}}/>)
+  expect(screen.getAllByText('99999999999999.98 USD')).toHaveLength(2)
+  expect(screen.getByText('0.00 USD')).toBeTruthy()
+  expect(screen.getByText('2 records')).toBeTruthy()
+  expect(screen.getByText('Missing')).toBeTruthy()
+  expect(screen.getByText('—')).toBeTruthy()
+})
+
 it('validates drops and posts both multipart fields, displaying backend errors',async()=>{
   const fetch=vi.fn().mockResolvedValue(Response.json({detail:'Invalid row 3'},{status:400}))
   vi.stubGlobal('fetch',fetch)

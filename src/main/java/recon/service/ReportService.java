@@ -10,6 +10,7 @@ import org.springframework.web.server.ResponseStatusException;
 import recon.model.*;
 import recon.persistence.ReportRepository;
 import recon.persistence.StoredReport;
+import recon.util.PaymentParser;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -32,7 +33,8 @@ public class ReportService {
         if (key != null && !key.matches("[!-~]{1,128}")) {
             throw new IllegalArgumentException("Idempotency-Key must be 1-128 visible ASCII characters");
         }
-        var rows = ReconciliationService.reconcile(ledger, settlement);
+        var left = PaymentParser.parse(ledger);
+        var right = PaymentParser.parse(settlement);
         String digest = fingerprint(ledger, settlement);
         String requestKey = key == null ? "csv:" + digest : "key:" + key;
         reports.lockRequest(requestKey);
@@ -43,7 +45,8 @@ public class ReportService {
             }
             return existing.get().detail();
         }
-        return reports.save(new StoredReport(requestKey, digest, ReconciliationReport.from(rows))).detail();
+        var rows = ReconciliationService.reconcile(left, right);
+        return reports.save(new StoredReport(requestKey, digest, ReconciliationReport.from(rows), left, right)).detail();
     }
 
     // Validated CSV fields cannot contain a NUL. Normalize line endings for retries.

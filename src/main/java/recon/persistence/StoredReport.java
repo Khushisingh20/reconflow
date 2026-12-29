@@ -7,6 +7,8 @@ import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.HashMap;
 import java.util.UUID;
 
 @Entity
@@ -31,13 +33,21 @@ public class StoredReport {
     @OrderColumn(name = "position")
     private List<Row> results;
 
+    @ElementCollection
+    @CollectionTable(name = "source_payment", joinColumns = @JoinColumn(name = "reconciliation_id"))
+    @OrderColumn(name = "position")
+    private List<SourcePayment> sources = new ArrayList<>();
+
     protected StoredReport() {}
 
-    public StoredReport(String key, String fingerprint, ReconciliationReport report) {
+    public StoredReport(String key, String fingerprint, ReconciliationReport report,
+                        Map<String, List<Payment>> ledger, Map<String, List<Payment>> settlement) {
         this.requestKey = key;
         this.fingerprint = fingerprint;
         createdAt = Instant.now().truncatedTo(ChronoUnit.MICROS);
         results = new ArrayList<>(report.results());
+        ledger.forEach((id, payments) -> payments.forEach(p -> sources.add(new SourcePayment(id, true, p))));
+        settlement.forEach((id, payments) -> payments.forEach(p -> sources.add(new SourcePayment(id, false, p))));
         matchedCount = report.matchedCount();
         mismatchCount = report.mismatchCount();
         duplicateCount = report.duplicateCount();
@@ -56,6 +66,15 @@ public class StoredReport {
     }
 
     public ReportDetail detail() {
-        return new ReportDetail(summary(), List.copyOf(results));
+        Map<String, List<Payment>> ledger = new HashMap<>();
+        Map<String, List<Payment>> settlement = new HashMap<>();
+        for (var source : sources) {
+            var side = source.ledger() ? ledger : settlement;
+            side.computeIfAbsent(source.transactionId(), id -> new ArrayList<>()).add(source.payment());
+        }
+        // Pre-V2 reports have no sources. Null means unknown, an empty list means absent.
+        return new ReportDetail(summary(), results.stream().map(row -> TransactionResult.from(row,
+                sources.isEmpty() ? null : ledger.getOrDefault(row.id(), List.of()),
+                sources.isEmpty() ? null : settlement.getOrDefault(row.id(), List.of()))).toList());
     }
 }

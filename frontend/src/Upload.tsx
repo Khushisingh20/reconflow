@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { ArrowRight, FileCheck2, LoaderCircle, UploadCloud, X } from 'lucide-react'
+import { ArrowRight, Download, FileCheck2, LoaderCircle, UploadCloud, X } from 'lucide-react'
 import { submit } from './api'
 
 function Drop({name,file,change,disabled}:{name:string;file?:File;change:(file?:File)=>void;disabled:boolean}){
@@ -55,6 +55,17 @@ export default function Upload(){
       <div className="flex justify-end"><button className="btn primary" disabled={!ledger||!settlement||busy} onClick={run}>
         {busy?<><LoaderCircle size={16} className="animate-spin"/>Reconciling…</>:<>Run reconciliation <ArrowRight size={16}/></>}
       </button></div>
+    </section>
+    <section className="panel p-6 grid gap-5 sm:grid-cols-2">
+      {['','demo-'].map(prefix=><div key={prefix}>
+        <h3>{prefix ? 'Demo dataset' : 'CSV templates'}</h3>
+        <p>{prefix ? '1,000 IDs · 950 matches · 50 exceptions' : 'Two example rows per file. Replace them with your data.'}</p>
+        <div className="flex flex-wrap gap-3 mt-4">
+          {['ledger','settlement'].map(side=><a key={side} className="btn" download href={'/samples/'+prefix+side+'.csv'}>
+            <Download size={15}/>{prefix+side}.csv
+          </a>)}
+        </div>
+      </div>)}
     </section>
   </>
 }

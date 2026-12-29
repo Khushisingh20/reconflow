@@ -53,6 +53,12 @@ tbody tr:hover {background:#fafcfd}
 .badge {display:inline-flex;align-items:center;gap:6px;font-weight:550;font-size:12px;padding:4px 9px;border-radius:20px}
 .badge:before {content:"";background:currentColor;width:6px;height:6px;border-radius:50%}
 .transactions td:first-child {white-space:normal;overflow-wrap:anywhere}
+.results td:first-child {min-width:120px;max-width:230px}
+.drawer {position:fixed;inset:0 0 0 auto;margin:0;width:min(480px,100%);height:100dvh;max-height:none;max-width:100%;background:#f5f7fa;color:inherit;overflow:auto}
+.drawer::backdrop {background:#0d1b3066}
+body:has(.drawer[open]) {overflow:hidden}
+.drawer td,.drawer th {padding:12px 8px;white-space:normal;overflow-wrap:anywhere}
+.drawer table {table-layout:fixed}
 .empty,.drop {display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:12px;padding:25px;min-height:205px;color:#687993;font-size:14px}
 .empty strong,.drop strong {font-weight:580;color:#34475d}
 .drop {border:2px dashed #cbd5e1;border-radius:12px;cursor:pointer;color:#00865e}

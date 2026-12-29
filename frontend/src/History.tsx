@@ -2,6 +2,7 @@ import { useCallback, useState } from 'react'
 import { ArrowLeft, Download, Search } from 'lucide-react'
 import { csv, detail, historyPage, labels, type Report } from './api'
 import { count, date, Empty, Load, Metrics, Pager, Reports } from './shared'
+import TransactionTable from './TransactionTable'
 
 export default function History(){
   const [status,setStatus]=useState('')
@@ -20,16 +21,17 @@ export default function History(){
   </>
 }
 
-function download(report:Report){
+function download(report:Report, exceptionsOnly=false){
   const link=document.createElement('a')
-  link.download='reconflow-'+report.id+'.csv'
-  link.href=URL.createObjectURL(new Blob([csv(report.results)],{type:'text/csv;charset=utf-8'}))
+  link.download='reconflow-'+report.id+(exceptionsOnly?'-exceptions':'')+'.csv'
+  link.href=URL.createObjectURL(new Blob([csv(report.results,exceptionsOnly)],{type:'text/csv;charset=utf-8'}))
   link.click()
   setTimeout(()=>URL.revokeObjectURL(link.href),1000)
 }
 
 export function Transactions({report}:{report:Report}){
   const [search,setSearch]=useState('')
+  const [size,setSize]=useState(20)
   const [status,setStatus]=useState('')
   const [page,setPage]=useState(0)
   const term=search.trim().toLowerCase()
@@ -37,7 +39,10 @@ export function Transactions({report}:{report:Report}){
   return <>
     <div className="heading"><div><a href="#history" className="back"><ArrowLeft size={15}/>History</a>
       <h1>Report {report.id.slice(0,8)}</h1><p className="break-all">{date(report.createdAt)} · {report.id}</p></div>
-      <button className="btn primary" onClick={()=>download(report)}><Download size={16}/>Export all CSV</button>
+      <div className="flex flex-wrap gap-2">
+        <button className="btn" disabled={report.status==='MATCHED'} onClick={()=>download(report,true)}><Download size={16}/>Export exceptions CSV</button>
+        <button className="btn primary" onClick={()=>download(report)}><Download size={16}/>Export all CSV</button>
+      </div>
     </div>
     <Metrics rows={[report]} details/>
     <section className="panel">
@@ -49,11 +54,14 @@ export function Transactions({report}:{report:Report}){
           </select>
         </div>
       </div>
-      {rows.length ? <><table className="transactions"><thead><tr><th>Transaction ID</th><th>Status</th></tr></thead>
-        <tbody>{rows.slice(page*20,page*20+20).map(r=><tr key={r.id}><td>{r.id}</td>
-          <td><span className={'badge '+(r.status==='MATCH'?'green':r.status.startsWith('MISSING')?'purple':r.status==='DUPLICATE_ID'?'red':'amber')}>{labels[r.status]}</span></td>
-        </tr>)}</tbody></table>
-        <Pager page={page} pages={Math.ceil(rows.length/20)} change={setPage}/></>:
+      {rows.length ? <>
+        <TransactionTable rows={rows.slice(page*size,page*size+size)}/>
+        <div className="flex flex-wrap items-center justify-between pl-4">
+          <select className="btn" aria-label="Transactions per page" value={size} onChange={e=>{setSize(+e.target.value);setPage(0)}}>
+            {[10,20,50,100].map(n=><option key={n} value={n}>{n} per page</option>)}
+          </select>
+          <Pager page={page} pages={Math.ceil(rows.length/size)} change={setPage}/>
+        </div></>:
         <Empty title={report.results.length?'No transactions match your filters':'This report contains no transactions'}/>}
     </section>
   </>

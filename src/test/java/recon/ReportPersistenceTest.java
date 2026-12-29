@@ -10,6 +10,8 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockMultipartHttpServletRequestBuilder;
 
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.UUID;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.Executors;
@@ -78,6 +80,43 @@ class ReportPersistenceTest {
                 .andExpect(jsonPath("$.content[0].results").doesNotExist());
         mvc.perform(get(URL).param("status", "HAS_EXCEPTIONS"))
                 .andExpect(jsonPath("$.content[0].status").value("HAS_EXCEPTIONS"));
+    }
+
+    @Test
+    void persistsExactAmountsAndAllDuplicateSources() throws Exception {
+        String header = "id,currency,amount\n";
+        var response = mvc.perform(multipart(URL)
+                .file("ledger", (header + "A,USD,99999999999999.98\nB,EUR,5\nC,USD,1\nD,EUR,1\nD,EUR,2").getBytes())
+                .file("settlement", (header + "A,USD,99999999999999.99\nB,USD,5\nD,EUR,1\nD,EUR,2.00").getBytes())
+                .header("Idempotency-Key", UUID.randomUUID().toString()))
+                .andExpect(status().isOk()).andReturn();
+        var id = json.readTree(response.getResponse().getContentAsByteArray()).get("id").asText();
+        mvc.perform(get(URL + "/" + id))
+                .andExpect(jsonPath("$.results[0].ledger[0].amount").value("99999999999999.98"))
+                .andExpect(jsonPath("$.results[0].difference").value("-0.01"))
+                .andExpect(jsonPath("$.results[1].difference").value(org.hamcrest.Matchers.nullValue()))
+                .andExpect(jsonPath("$.results[2].settlement").isEmpty())
+                .andExpect(jsonPath("$.results[2].difference").value(org.hamcrest.Matchers.nullValue()))
+                .andExpect(jsonPath("$.results[3].ledger.length()").value(2))
+                .andExpect(jsonPath("$.results[3].settlement[1].amount").value("2.00"))
+                .andExpect(jsonPath("$.results[3].difference").value(org.hamcrest.Matchers.nullValue()));
+    }
+
+    @Test
+    void demoCoversAllOutcomes() throws Exception {
+        Path samples = Path.of("frontend/public/samples");
+        mvc.perform(multipart(URL)
+                .file("ledger", Files.readAllBytes(samples.resolve("demo-ledger.csv")))
+                .file("settlement", Files.readAllBytes(samples.resolve("demo-settlement.csv"))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.results.length()").value(1000))
+                .andExpect(jsonPath("$.matchedCount").value(950))
+                .andExpect(jsonPath("$.mismatchCount").value(20))
+                .andExpect(jsonPath("$.duplicateCount").value(10))
+                .andExpect(jsonPath("$.missingLedgerCount").value(10))
+                .andExpect(jsonPath("$.missingSettlementCount").value(10))
+                .andExpect(jsonPath("$.results[95].status").value("AMOUNT_MISMATCH"))
+                .andExpect(jsonPath("$.results[96].status").value("CURRENCY_MISMATCH"));
     }
 
     @Test
