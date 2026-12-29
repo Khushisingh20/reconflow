@@ -1,6 +1,13 @@
 @import "tailwindcss";
 :root {font-family:'Inter Variable',sans-serif;color:#142239;background:#f5f7fa;font-size:15px;--edge:#e3e8ef;--green:#047857}
 body {margin:0}
+.auth-page {display:grid;place-items:center;min-height:100dvh;background:radial-gradient(ellipse at top left,#123e47,transparent 60%),#0d1b30;padding:28px 16px}
+.auth-page label {font-size:13px;font-weight:550}
+.auth-page label div {display:flex;gap:10px;align-items:center;border:1px solid #dbe2eb;border-radius:8px;padding:12px;margin-top:7px;color:#64748b}
+.auth-page label div:focus-within {border-color:#059669;box-shadow:0 0 0 3px #e1f8ef}
+.auth-page input {min-width:0;flex:1;outline:none;color:#142239;font-weight:400}
+summary.btn {display:flex}
+@media(max-width:460px){header .btn.primary {font-size:12px;padding-inline:8px}header .btn {padding-inline:8px}header .ml-auto {gap:6px}}
 button,select,a {cursor:pointer}
 button:disabled {opacity:.48;cursor:default}
 button,a,select {transition:background-color .15s,color .15s}

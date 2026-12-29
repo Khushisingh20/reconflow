@@ -5,6 +5,7 @@ import org.springframework.data.domain.Sort;
 import org.springframework.data.web.PagedModel;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 import recon.model.*;
@@ -37,8 +38,9 @@ public class ReportService {
         var right = PaymentParser.parse(settlement);
         String digest = fingerprint(ledger, settlement);
         String requestKey = key == null ? "csv:" + digest : "key:" + key;
-        reports.lockRequest(requestKey);
-        var existing = reports.findByRequestKey(requestKey);
+        String owner = currentUser();
+        reports.lockRequest(owner + ":" + requestKey);
+        var existing = reports.findByOwnerNameAndRequestKey(owner, requestKey);
         if (existing.isPresent()) {
             if (!existing.get().matches(digest)) {
                 throw new ResponseStatusException(HttpStatus.CONFLICT, "Key already used for different files");
@@ -46,7 +48,7 @@ public class ReportService {
             return existing.get().detail();
         }
         var rows = ReconciliationService.reconcile(left, right);
-        return reports.save(new StoredReport(requestKey, digest, ReconciliationReport.from(rows), left, right)).detail();
+        return reports.save(new StoredReport(owner, requestKey, digest, ReconciliationReport.from(rows), left, right)).detail();
     }
 
     // Validated CSV fields cannot contain a NUL. Normalize line endings for retries.
@@ -62,7 +64,7 @@ public class ReportService {
     }
 
     public ReportDetail get(UUID id) {
-        return reports.findById(id).orElseThrow(() ->
+        return reports.findByOwnerNameAndId(currentUser(), id).orElseThrow(() ->
                 new ResponseStatusException(HttpStatus.NOT_FOUND, "Report not found")).detail();
     }
 
@@ -71,7 +73,13 @@ public class ReportService {
             throw new IllegalArgumentException("Use a valid zero-based page and size 1-100");
         }
         var request = PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "createdAt", "id"));
-        var results = status == null ? reports.findAll(request) : reports.findByStatus(status, request);
+        String owner = currentUser();
+        var results = status == null ? reports.findByOwnerName(owner, request)
+                : reports.findByOwnerNameAndStatus(owner, status, request);
         return new PagedModel<>(results.map(StoredReport::summary));
+    }
+
+    private static String currentUser() {
+        return SecurityContextHolder.getContext().getAuthentication().getName();
     }
 }

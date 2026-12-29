@@ -10,9 +10,11 @@ import java.util.Optional;
 import java.util.UUID;
 
 public interface ReportRepository extends JpaRepository<StoredReport, UUID> {
-    Optional<StoredReport> findByRequestKey(String key);
+    Optional<StoredReport> findByOwnerNameAndRequestKey(String owner, String key);
+    Optional<StoredReport> findByOwnerNameAndId(String owner, UUID id);
+    Page<StoredReport> findByOwnerName(String owner, Pageable pageable);
 
-    Page<StoredReport> findByStatus(ReportStatus status, Pageable pageable);
+    Page<StoredReport> findByOwnerNameAndStatus(String owner, ReportStatus status, Pageable pageable);
 
     // Serialize even the first request, when there is no report row to lock yet.
     @Query(value = "select 1 from pg_advisory_xact_lock(hashtextextended(?1, 0))", nativeQuery = true)

@@ -5,14 +5,20 @@ import '@fontsource-variable/inter'
 import './style.css'
 import History, { Detail } from './History'
 import Upload from './Upload'
+import { Auth, Profile } from './Auth'
+import { accountCounts, type Account } from './api'
+import { Load } from './shared'
+import { Users } from 'lucide-react'
 
 const Dashboard = lazy(() => import('./Dashboard'))
-const links = [
+function App({user,logout}:{user:Account;logout:()=>void}){
+  const canUpload=user.role!=='REVIEWER'
+  const links = [
   {id:'dashboard', name:'Dashboard', Icon:LayoutDashboard},
-  {id:'new', name:'New reconciliation', Icon:FileUp},
+  ...(canUpload?[{id:'new', name:'New reconciliation', Icon:FileUp}]:[]),
   {id:'history', name:'History', Icon:Clock},
-]
-function App(){
+  ...(user.role==='ADMIN'?[{id:'accounts',name:'Accounts',Icon:Users}]:[]),
+  ]
   const [route,setRoute]=useState(location.hash.slice(1))
   const [open,toggle]=useState(false)
   const [revision,refresh]=useState(0)
@@ -43,13 +49,22 @@ function App(){
         <div className="crumb"><PanelLeft size={17}/> Workspace <ChevronRight size={14}/><strong>{view==='report'?'Report details':links.find(l=>l.id===active)?.name}</strong></div>
         <div className="flex items-center gap-3 ml-auto">{view!=='new'&&<>
           <button className="btn" title="Refresh data" aria-label="Refresh data" onClick={()=>refresh(revision+1)}><RefreshCw size={16}/></button>
-          <a href="#new" className="btn primary"><Plus size={17}/>New reconciliation</a></>}
+          {canUpload&&<a href="#new" className="btn primary"><Plus size={17}/>New reconciliation</a>}</>}
+          <Profile user={user} logout={logout}/>
         </div>
       </header>
       <main key={route+revision}><Suspense fallback={<div role="status" className="panel empty">Loading dashboard…</div>}>
-        {view==='new'?<Upload/>:view==='history'?<History/>:view==='report'&&id?<Detail id={id}/>:<Dashboard/>}
+        {view==='new'&&canUpload?<Upload/>:view==='history'?<History/>:view==='report'&&id?<Detail id={id}/>:
+          view==='accounts'&&user.role==='ADMIN'?<>
+            <h1>Accounts</h1><Load load={accountCounts}>{counts=><section className="panel">
+              <h2>Registered accounts by role</h2>
+              <table><thead><tr><th>Role</th><th>Accounts</th></tr></thead>
+                <tbody>{counts.map(c=><tr key={c.role}><td>{c.role}</td><td>{c.count}</td></tr>)}</tbody>
+              </table></section>}</Load></>:<Dashboard canUpload={canUpload}/>}
       </Suspense></main>
     </div>
   </>
 }
-createRoot(document.getElementById('root')!).render(<App/>)
+createRoot(document.getElementById('root')!).render(
+  <Auth>{(user,logout)=><App key={user.username+user.role} user={user} logout={logout}/>}</Auth>
+)

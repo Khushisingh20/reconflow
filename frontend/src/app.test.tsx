@@ -4,6 +4,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { csv, recent, totals, type Report } from './api'
 import { Transactions } from './History'
 import Upload from './Upload'
+import { Auth, SignIn } from './Auth'
 
 const report: Report = {
   id:'abc', createdAt:'2026-03-01T00:00:00Z', status:'HAS_EXCEPTIONS',
@@ -12,6 +13,36 @@ const report: Report = {
 }
 
 afterEach(()=>{cleanup();vi.unstubAllGlobals()})
+
+it('validates confirmation and sends registration without a role',async()=>{
+  const fetch=vi.fn().mockResolvedValue(new Response(null,{status:201}))
+  vi.stubGlobal('fetch',fetch)
+  render(<SignIn expired={false} onLogin={vi.fn()}/>)
+  fireEvent.click(screen.getByText('Create account'))
+  const change=(label:string,value:string)=>fireEvent.change(screen.getByLabelText(label),{target:{value}})
+  const password=crypto.randomUUID()
+  change('Username','new_analyst')
+  change('Password',password)
+  change('Confirm password','different')
+  fireEvent.click(screen.getByRole('button',{name:'Create account'}))
+  expect(screen.getByRole('alert').textContent).toContain('do not match')
+  expect(fetch).not.toHaveBeenCalled()
+  change('Confirm password',password)
+  fireEvent.click(screen.getByRole('button',{name:'Create account'}))
+  await screen.findByText(/Account created/)
+  expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual({username:'new_analyst',password})
+})
+
+it('removes protected content when a session expires',async()=>{
+  vi.stubGlobal('fetch',vi.fn()
+    .mockResolvedValueOnce(Response.json({username:'user',role:'ANALYST',csrf:'a'}))
+    .mockResolvedValueOnce(Response.json({username:null,role:null,csrf:'b'})))
+  render(<Auth>{user=><p>Private reports for {user.username}</p>}</Auth>)
+  await screen.findByText('Private reports for user')
+  fireEvent(window,new Event('session-check'))
+  await screen.findByText(/session expired/)
+  expect(screen.queryByText(/Private reports/)).toBeNull()
+})
 
 it('counts missing and duplicate transactions exactly once',()=>{
   expect(totals([report,report])).toMatchObject({total:6,matched:2,unmatched:4,missing:2,duplicate:2})

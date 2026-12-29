@@ -1,5 +1,11 @@
 package recon;
 
+import org.springframework.test.context.jdbc.Sql;
+import org.springframework.security.test.context.support.WithMockUser;
+
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
+
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -15,7 +21,15 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 @SpringBootTest
 @AutoConfigureMockMvc
+@WithMockUser(username = "test-analyst", roles = "ANALYST")
+@Sql("classpath:analyst.sql")
 class ReconciliationApiTest {
+    private org.springframework.test.web.servlet.request.MockMultipartHttpServletRequestBuilder analystUpload() {
+        var request = multipart(URL);
+        request.with(csrf()).with(user("test-analyst").roles("ANALYST"));
+        return request;
+    }
+
     private static final String URL = "/api/v1/reconciliations";
 
     @Autowired
@@ -28,7 +42,7 @@ class ReconciliationApiTest {
 
     @Test
     void reconcilesSamples() throws Exception {
-        mvc.perform(multipart(URL).file(sample("ledger")).file(sample("settlement")))
+        mvc.perform(analystUpload().file(sample("ledger")).file(sample("settlement")))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.results.length()").value(6))
                 .andExpect(jsonPath("$.results[3].id").value("P4"))
@@ -42,13 +56,13 @@ class ReconciliationApiTest {
 
     @Test
     void requiresBothFiles() throws Exception {
-        mvc.perform(multipart(URL).file(sample("ledger")))
+        mvc.perform(analystUpload().file(sample("ledger")))
                 .andExpect(status().isBadRequest()).andExpect(jsonPath("$.status").value(400));
     }
 
     @Test
     void rejectsInvalidCsv() throws Exception {
-        mvc.perform(multipart(URL).file("ledger", "id,currency,amount\nX,USD,0".getBytes())
+        mvc.perform(analystUpload().file("ledger", "id,currency,amount\nX,USD,0".getBytes())
                         .file(sample("settlement")))
                 .andExpect(status().isBadRequest()).andExpect(jsonPath("$.detail").value("Invalid row 2"));
     }
@@ -56,20 +70,20 @@ class ReconciliationApiTest {
     @Test
     void rejectsEmptyAndMalformedUtf8() throws Exception {
         for (byte[] bytes : new byte[][] {new byte[0], {(byte) 0xff}}) {
-            mvc.perform(multipart(URL).file(sample("ledger")).file("settlement", bytes))
+            mvc.perform(analystUpload().file(sample("ledger")).file("settlement", bytes))
                     .andExpect(status().isBadRequest());
         }
     }
 
     @Test
     void rejectsOversizedFiles() throws Exception {
-        mvc.perform(multipart(URL).file("ledger", new byte[1048577]).file(sample("settlement")))
+        mvc.perform(analystUpload().file("ledger", new byte[1048577]).file(sample("settlement")))
                 .andExpect(status().isPayloadTooLarge());
     }
 
     @Test
     void requiresMultipart() throws Exception {
-        mvc.perform(post(URL).contentType("text/plain")).andExpect(status().isUnsupportedMediaType());
+        mvc.perform(post(URL).with(csrf()).contentType("text/plain")).andExpect(status().isUnsupportedMediaType());
     }
 
     @Test

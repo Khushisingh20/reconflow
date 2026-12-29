@@ -18,10 +18,53 @@ export type HistoryPage = {
   page: { number: number; totalPages: number; totalElements: number }
 }
 
-const url = (import.meta.env.VITE_API_BASE_URL || '/api/v1').replace(/\/$/, '') + '/reconciliations'
+const base = (import.meta.env.VITE_API_BASE_URL || '/api/v1').replace(/\/$/, '')
+const url = base + '/reconciliations'
+export type Account = {username:string; role:'ANALYST'|'REVIEWER'|'ADMIN'}
+let csrf = ''
+
+export async function session():Promise<Account|null> {
+  const response = await fetch(base+'/auth/session',{cache:'no-store'})
+  if (!response.ok) throw new Error('Unable to check your session.')
+  const data = await response.json()
+  csrf = data.csrf
+  return data.username ? {username:data.username, role:data.role} : null
+}
+
+export async function authenticate(action:'register'|'login'|'logout',username='',password='') {
+  const fields={username,password}
+  const response=await fetch(base+'/auth/'+action,{
+    method:'POST',
+    headers:{'X-CSRF-TOKEN':csrf,...(action==='register'?{'Content-Type':'application/json'}:{})},
+    body:action==='register'?JSON.stringify(fields):action==='login'?new URLSearchParams(fields):undefined,
+  })
+  if (response.status===403) {
+    await session()
+    throw new Error('Your session changed. Please try again.')
+  }
+  if (!response.ok) {
+    const error=await response.json().catch(()=>null)
+    throw new Error(response.status===401?'Incorrect username or password.':error?.detail||'Request failed. Please try again.')
+  }
+}
+
+function checkAccess(response:Response) {
+  if (response.status===401 || response.status===403) {
+    window.dispatchEvent(new Event('session-check'))
+    throw new Error('Access denied. Check your session or permissions.')
+  }
+}
+
+export async function accountCounts(signal:AbortSignal):Promise<{role:string;count:number}[]> {
+  const response=await fetch(base+'/admin/accounts',{signal})
+  checkAccess(response)
+  if(!response.ok) throw new Error('Could not load account counts.')
+  return response.json()
+}
 
 async function request<T>(path: string, options: RequestInit): Promise<T> {
   const response = await fetch(url + path, options)
+  checkAccess(response)
   const body = await response.json().catch(() => null)
   if (!response.ok || !body) {
     throw new Error(body?.detail || (response.status === 404 ? 'Report not found.' :
@@ -34,7 +77,7 @@ export function submit(ledger: File, settlement: File) {
   const body = new FormData()
   body.set('ledger', ledger)
   body.set('settlement', settlement)
-  return request<Report>('', { method: 'POST', body })
+  return request<Report>('', { method: 'POST', headers:{'X-CSRF-TOKEN':csrf}, body })
 }
 
 export function detail(id: string, signal: AbortSignal) {

@@ -46,7 +46,7 @@ function Charts({rows}: {rows:Summary[]}) {
   </div>
 }
 
-export default function Dashboard(){
+export default function Dashboard({canUpload}:{canUpload:boolean}){
   const [days,setDays]=useState(30)
   const load=useCallback((signal:AbortSignal)=>{
     const start=new Date()
@@ -63,6 +63,6 @@ export default function Dashboard(){
     <Load load={load}>{rows=>rows.length ? <>
       <Metrics rows={rows}/><Charts rows={rows}/>
       <section className="panel"><div className="section-head"><h2>Recent reconciliations</h2><a href="#history">View all <ArrowRight size={15}/></a></div><Reports rows={rows.slice(0,5)}/></section>
-    </>:<div className="panel"><Empty title="No reports in this period"><a className="btn primary" href="#new"><Plus size={16}/>New reconciliation</a></Empty></div>}</Load>
+    </>:<div className="panel"><Empty title="No reports in this period">{canUpload && <a className="btn primary" href="#new"><Plus size={16}/>New reconciliation</a>}</Empty></div>}</Load>
   </>
 }

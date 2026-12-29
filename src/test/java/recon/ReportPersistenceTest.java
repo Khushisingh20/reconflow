@@ -1,5 +1,11 @@
 package recon;
 
+import org.springframework.test.context.jdbc.Sql;
+import org.springframework.security.test.context.support.WithMockUser;
+
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
+
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -24,7 +30,15 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 @SpringBootTest
 @AutoConfigureMockMvc
+@WithMockUser(username = "test-analyst", roles = "ANALYST")
+@Sql("classpath:analyst.sql")
 class ReportPersistenceTest {
+    private org.springframework.test.web.servlet.request.MockMultipartHttpServletRequestBuilder analystUpload() {
+        var request = multipart(URL);
+        request.with(csrf()).with(user("test-analyst").roles("ANALYST"));
+        return request;
+    }
+
     private static final String URL = "/api/v1/reconciliations";
     @Autowired MockMvc mvc;
     @Autowired JdbcTemplate jdbc;
@@ -32,7 +46,7 @@ class ReportPersistenceTest {
 
     private MockMultipartHttpServletRequestBuilder upload(String id, int amount) {
         String prefix = "id,currency,amount\n" + id + ",USD,";
-        return multipart(URL).file("ledger", (prefix + "1").getBytes(StandardCharsets.UTF_8))
+        return analystUpload().file("ledger", (prefix + "1").getBytes(StandardCharsets.UTF_8))
                 .file("settlement", (prefix + amount).getBytes(StandardCharsets.UTF_8));
     }
 
@@ -85,7 +99,7 @@ class ReportPersistenceTest {
     @Test
     void persistsExactAmountsAndAllDuplicateSources() throws Exception {
         String header = "id,currency,amount\n";
-        var response = mvc.perform(multipart(URL)
+        var response = mvc.perform(analystUpload()
                 .file("ledger", (header + "A,USD,99999999999999.98\nB,EUR,5\nC,USD,1\nD,EUR,1\nD,EUR,2").getBytes())
                 .file("settlement", (header + "A,USD,99999999999999.99\nB,USD,5\nD,EUR,1\nD,EUR,2.00").getBytes())
                 .header("Idempotency-Key", UUID.randomUUID().toString()))
@@ -105,7 +119,7 @@ class ReportPersistenceTest {
     @Test
     void demoCoversAllOutcomes() throws Exception {
         Path samples = Path.of("frontend/public/samples");
-        mvc.perform(multipart(URL)
+        mvc.perform(analystUpload()
                 .file("ledger", Files.readAllBytes(samples.resolve("demo-ledger.csv")))
                 .file("settlement", Files.readAllBytes(samples.resolve("demo-settlement.csv"))))
                 .andExpect(status().isOk())

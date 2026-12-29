@@ -19,6 +19,7 @@ public class StoredReport {
     private UUID id;
     private Instant createdAt;
     private String requestKey;
+    private String ownerName;
     private String fingerprint;
     @Enumerated(EnumType.STRING)
     private ReportStatus status;
@@ -40,9 +41,10 @@ public class StoredReport {
 
     protected StoredReport() {}
 
-    public StoredReport(String key, String fingerprint, ReconciliationReport report,
+    public StoredReport(String ownerName, String key, String fingerprint, ReconciliationReport report,
                         Map<String, List<Payment>> ledger, Map<String, List<Payment>> settlement) {
         this.requestKey = key;
+        this.ownerName = ownerName;
         this.fingerprint = fingerprint;
         createdAt = Instant.now().truncatedTo(ChronoUnit.MICROS);
         results = new ArrayList<>(report.results());

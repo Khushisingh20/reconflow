@@ -30,6 +30,15 @@ function download(report:Report, exceptionsOnly=false){
 }
 
 export function Transactions({report}:{report:Report}){
+  const [exportError,setExportError]=useState('')
+  async function exportCurrent(exceptionsOnly=false){
+    setExportError('')
+    try {
+      download(await detail(report.id,new AbortController().signal),exceptionsOnly)
+    } catch {
+      setExportError('Could not retrieve this report for export. Try again.')
+    }
+  }
   const [search,setSearch]=useState('')
   const [size,setSize]=useState(20)
   const [status,setStatus]=useState('')
@@ -40,10 +49,11 @@ export function Transactions({report}:{report:Report}){
     <div className="heading"><div><a href="#history" className="back"><ArrowLeft size={15}/>History</a>
       <h1>Report {report.id.slice(0,8)}</h1><p className="break-all">{date(report.createdAt)} · {report.id}</p></div>
       <div className="flex flex-wrap gap-2">
-        <button className="btn" disabled={report.status==='MATCHED'} onClick={()=>download(report,true)}><Download size={16}/>Export exceptions CSV</button>
-        <button className="btn primary" onClick={()=>download(report)}><Download size={16}/>Export all CSV</button>
+        <button className="btn" disabled={report.status==='MATCHED'} onClick={()=>exportCurrent(true)}><Download size={16}/>Export exceptions CSV</button>
+        <button className="btn primary" onClick={()=>exportCurrent()}><Download size={16}/>Export all CSV</button>
       </div>
     </div>
+    {exportError && <p role="alert" className="error">{exportError}</p>}
     <Metrics rows={[report]} details/>
     <section className="panel">
       <div className="section-head"><h2>Transactions ({count(rows.length)})</h2>
