@@ -8,7 +8,8 @@ import Upload from './Upload'
 import { Auth, Profile } from './Auth'
 import { accountCounts, type Account } from './api'
 import { Load } from './shared'
-import { Users } from 'lucide-react'
+import { Users, ListChecks } from 'lucide-react'
+import { Exceptions, CasePage } from './Exceptions'
 
 const Dashboard = lazy(() => import('./Dashboard'))
 function App({user,logout}:{user:Account;logout:()=>void}){
@@ -17,6 +18,7 @@ function App({user,logout}:{user:Account;logout:()=>void}){
   {id:'dashboard', name:'Dashboard', Icon:LayoutDashboard},
   ...(canUpload?[{id:'new', name:'New reconciliation', Icon:FileUp}]:[]),
   {id:'history', name:'History', Icon:Clock},
+  {id:'exceptions', name:user.role==='REVIEWER'?'Review queue':'Exceptions', Icon:ListChecks},
   ...(user.role==='ADMIN'?[{id:'accounts',name:'Accounts',Icon:Users}]:[]),
   ]
   const [route,setRoute]=useState(location.hash.slice(1))
@@ -34,7 +36,7 @@ function App({user,logout}:{user:Account;logout:()=>void}){
     return ()=>{window.removeEventListener('hashchange',navigate);window.removeEventListener('keydown',close)}
   },[])
   const [view,id]=route.split('/')
-  const active=view==='report'?'history':view||'dashboard'
+  const active=view==='report'?'history':view==='exception'?'exceptions':view||'dashboard'
   return <>
     {open&&<button className="veil" aria-label="Close navigation" onClick={()=>toggle(false)}/>}
     <aside className={open?'shown':''}>
@@ -55,6 +57,7 @@ function App({user,logout}:{user:Account;logout:()=>void}){
       </header>
       <main key={route+revision}><Suspense fallback={<div role="status" className="panel empty">Loading dashboard…</div>}>
         {view==='new'&&canUpload?<Upload/>:view==='history'?<History/>:view==='report'&&id?<Detail id={id}/>:
+          view==='exceptions'?<Exceptions user={user}/>:view==='exception'&&id?<CasePage user={user} id={id}/>:
           view==='accounts'&&user.role==='ADMIN'?<>
             <h1>Accounts</h1><Load load={accountCounts}>{counts=><section className="panel">
               <h2>Registered accounts by role</h2>

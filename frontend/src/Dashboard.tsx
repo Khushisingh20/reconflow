@@ -3,6 +3,7 @@ import { ArrowRight, CalendarDays, Plus } from 'lucide-react'
 import { BarChart, Bar, Cell, Pie, PieChart, ResponsiveContainer, XAxis, YAxis, Tooltip, LabelList } from 'recharts'
 import { recent, totals, type Summary } from './api'
 import { count, Empty, Load, Metrics, Reports } from './shared'
+import { WorkflowStats } from './Exceptions'
 
 function Charts({rows}: {rows:Summary[]}) {
   const t = totals(rows)
@@ -60,6 +61,7 @@ export default function Dashboard({canUpload}:{canUpload:boolean}){
         {[7,30,90].map(d=><option key={d} value={d}>Last {d} days</option>)}
       </select></label>
     </div>
+    <WorkflowStats reviewer={!canUpload}/>
     <Load load={load}>{rows=>rows.length ? <>
       <Metrics rows={rows}/><Charts rows={rows}/>
       <section className="panel"><div className="section-head"><h2>Recent reconciliations</h2><a href="#history">View all <ArrowRight size={15}/></a></div><Reports rows={rows.slice(0,5)}/></section>

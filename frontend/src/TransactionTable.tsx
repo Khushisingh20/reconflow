@@ -11,7 +11,7 @@ const explanation = {
   DUPLICATE_ID: 'At least one file contains this ID more than once. A unique pair cannot be identified. Review each occurrence before comparing amounts.',
 }
 
-function Badge({status}:{status:Row['status']}) {
+export function Badge({status}:{status:Row['status']}) {
   const color = status==='MATCH' ? 'green' : status.startsWith('MISSING') ? 'purple' : status==='DUPLICATE_ID' ? 'red' : 'amber'
   return <span className={'badge '+color}>{labels[status]}</span>
 }
@@ -39,6 +39,18 @@ function Records({title, id, records}:{title:string;id:string;records:Payment[]}
   </section>
 }
 
+export function Evidence({row}:{row:Row}) {
+  return <>
+    <Badge status={row.status}/>
+    <p className="leading-6">{explanation[row.status]}</p>
+    {row.ledger && row.settlement ? <>
+      <div className="flex flex-wrap justify-between gap-2 text-sm"><span>Difference (ledger − settlement)</span><strong>{difference(row)}</strong></div>
+      <Records title="Ledger" id={row.id} records={row.ledger}/>
+      <Records title="Settlement" id={row.id} records={row.settlement}/>
+    </> : <p className="rounded-lg bg-amber-50 p-4">Original records are unavailable for this historical report.</p>}
+  </>
+}
+
 function Drawer({row,close}:{row:Row;close:()=>void}) {
   const ref=useRef<HTMLDialogElement>(null)
   useEffect(()=>{
@@ -54,13 +66,7 @@ function Drawer({row,close}:{row:Row;close:()=>void}) {
         <button className="btn" aria-label="Close details" onClick={()=>ref.current?.close()}><X size={16}/></button>
       </div>
       <div className="break-all text-xl font-semibold">{row.id}</div>
-      <Badge status={row.status}/>
-      <p className="leading-6">{explanation[row.status]}</p>
-      {row.ledger && row.settlement ? <>
-        <div className="flex flex-wrap justify-between gap-2 text-sm"><span>Difference (ledger − settlement)</span><strong>{difference(row)}</strong></div>
-        <Records title="Ledger" id={row.id} records={row.ledger}/>
-        <Records title="Settlement" id={row.id} records={row.settlement}/>
-      </> : <p className="rounded-lg bg-amber-50 p-4">Original records are unavailable for this historical report.</p>}
+      <Evidence row={row}/>
     </div>
   </dialog>
 }

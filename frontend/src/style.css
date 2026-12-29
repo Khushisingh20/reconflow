@@ -64,8 +64,8 @@ tbody tr:hover {background:#fafcfd}
 .drawer {position:fixed;inset:0 0 0 auto;margin:0;width:min(480px,100%);height:100dvh;max-height:none;max-width:100%;background:#f5f7fa;color:inherit;overflow:auto}
 .drawer::backdrop {background:#0d1b3066}
 body:has(.drawer[open]) {overflow:hidden}
-.drawer td,.drawer th {padding:12px 8px;white-space:normal;overflow-wrap:anywhere}
-.drawer table {table-layout:fixed}
+.drawer td,.drawer th,.case-evidence td,.case-evidence th {padding:12px 8px;white-space:normal;overflow-wrap:anywhere}
+.drawer table,.case-evidence table {table-layout:fixed}
 .empty,.drop {display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:12px;padding:25px;min-height:205px;color:#687993;font-size:14px}
 .empty strong,.drop strong {font-weight:580;color:#34475d}
 .drop {border:2px dashed #cbd5e1;border-radius:12px;cursor:pointer;color:#00865e}

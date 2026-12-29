@@ -37,6 +37,11 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/api/v1/auth/session", "/swagger-ui.html",
                                 "/swagger-ui/**", "/v3/api-docs", "/v3/api-docs/**").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/v1/auth/register").anonymous()
+                        .requestMatchers(HttpMethod.GET, "/api/v1/exceptions/reviewers").hasRole("ANALYST")
+                        .requestMatchers(HttpMethod.GET, "/api/v1/exceptions", "/api/v1/exceptions/*")
+                                .hasAnyRole("ANALYST", "REVIEWER", "ADMIN")
+                        .requestMatchers(HttpMethod.POST, "/api/v1/exceptions/*/submit").hasRole("ANALYST")
+                        .requestMatchers(HttpMethod.POST, "/api/v1/exceptions/*/decision").hasRole("REVIEWER")
                         .requestMatchers(HttpMethod.POST, "/api/v1/reconciliations").hasAnyRole("ANALYST", "ADMIN")
                         .requestMatchers(HttpMethod.GET, "/api/v1/reconciliations", "/api/v1/reconciliations/*")
                                 .hasAnyRole("ANALYST", "REVIEWER", "ADMIN")

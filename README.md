@@ -30,11 +30,11 @@ Choose **Create account**, enter a unique username and a password of at least 12
 
 | Role | Allowed actions |
 | --- | --- |
-| ANALYST | Upload, inspect and export own reports |
-| REVIEWER | Inspect and export own reports, read-only |
-| ADMIN | Analyst actions plus aggregate account counts by role |
+| ANALYST | Upload, inspect and export own reports. Investigate and submit own exceptions. |
+| REVIEWER | Read and export own reports. Review only assigned exceptions from other users. |
+| ADMIN | Upload, inspect and export own reports. See own cases and aggregate account counts. No submission or decision rights. |
 
-Every role sees only its own dashboard, history, transaction records and exports. Reports that predate authentication stay in PostgreSQL with no owner and are inaccessible through the API. No approval workflow or shared review queue is enabled.
+Reports, history, exports and financial metrics stay private to their owner. A reviewer can inspect the payments and audit history for an assigned exception without accessing the originating report or its other transactions. Reports that predate authentication stay in PostgreSQL with no owner and are inaccessible through the API.
 
 For local testing, register three distinct accounts you control. Upload the sample pair in each before changing roles so the reviewer has a report. Verify each username, sign out and **stop the API** to discard all active sessions. As the local database operator, use the same database environment variables as the API. Replace the two example usernames below with the exact lowercase names you registered. Never promote an account you have not verified.
 
@@ -46,6 +46,20 @@ For local testing, register three distinct accounts you control. Upload the samp
 Restart the API and use separate browser profiles. The reviewer should have no upload action. The admin should see Accounts. Copy a report URL between accounts and confirm the other account gets a not-found response. Restore both roles to ANALYST using the same stopped-server procedure. The utility uses local PostgreSQL only and requires the Maven JDBC dependency from the build.
 
 Keep the browser and API on one origin through Vite. Session cookies are HttpOnly and SameSite Strict. Use `RECON_SESSION_TIMEOUT` to override the 30-minute inactivity timeout and `RECON_COOKIE_SECURE=true` for HTTPS. Local HTTP uses the default false. Session state is in memory and signing in again is required after API restarts.
+
+## Exception resolution
+
+Flyway V4 opens one case per unmatched transaction ID on owned reports, including existing reports. An initial SYSTEM event marks case creation. Workflow counts cover all dates and reflect owned cases for analysts and admins, or assigned cases for reviewers. Resolving a case leaves the original records, exception CSV, financial counts and match rate unchanged.
+
+1. Set up separate analyst and reviewer accounts as above. As the analyst, upload the two CSVs in `samples`. Open **Exceptions**, search for P4 and inspect both ledger occurrences.
+2. Enter the investigation and proposed resolution, select the reviewer and submit. OPEN becomes PENDING_REVIEW.
+3. In the reviewer profile, open **Review queue**. Select the case, choose Reject, provide a reason and confirm. The queue defaults to pending cases. Choose all workflow statuses to see previous decisions.
+4. As the analyst, open the REJECTED case, correct the proposal and resubmit. Reassigning removes the former reviewer's access. As the assigned reviewer, confirm approval. RESOLVED is final.
+5. Verify five chronological events and an unchanged 1/6 match rate for the sample report. To test stale decisions, load the same pending case in two tabs before confirming. Only one decision can commit. Refresh after a conflict.
+
+The [Swagger UI](http://127.0.0.1:8081/swagger-ui.html) documents the endpoints under `/api/v1/exceptions`. GET the collection with optional `q` (transaction ID), `status`, `reason`, `page` and `size`. GET `/stats`, `/reviewers` (analysts only) or `/{id}` for supporting records and events. POST `/{id}/submit` with version, reviewer and comments. POST `/{id}/decision` with version, decision (APPROVE or REJECT) and comments. Use the version from the current case. Rejections require a reason. Comments are limited to 2,000 characters. The API returns 409 on stale decisions and 404 for cases outside the caller's scope.
+
+Run `.\mvnw.cmd test` with the separate test database, then `npm.cmd test` and `npm.cmd run build` in `frontend`. Workflow tests cover isolation, version conflicts, simultaneous decisions, immutable audit events and preservation of the original report.
 
 ## Java CLI
 

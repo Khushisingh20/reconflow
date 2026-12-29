@@ -62,6 +62,17 @@ export async function accountCounts(signal:AbortSignal):Promise<{role:string;cou
   return response.json()
 }
 
+export async function workflow<T>(path:string,signal?:AbortSignal,data?:object):Promise<T>{
+  const response=await fetch(base+'/exceptions'+path,{
+    signal,...(data?{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-TOKEN':csrf},
+      body:JSON.stringify(data)}:{})
+  })
+  checkAccess(response)
+  const result=await response.json().catch(()=>null)
+  if(!response.ok||!result)throw new Error(result?.detail||'Could not load this exception. Please try again.')
+  return result
+}
+
 async function request<T>(path: string, options: RequestInit): Promise<T> {
   const response = await fetch(url + path, options)
   checkAccess(response)
