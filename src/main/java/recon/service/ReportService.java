@@ -1,0 +1,74 @@
+package recon.service;
+
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
+import org.springframework.data.web.PagedModel;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
+import recon.model.*;
+import recon.persistence.ReportRepository;
+import recon.persistence.StoredReport;
+
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.HexFormat;
+import java.util.List;
+import java.util.UUID;
+
+@Service
+@Transactional(readOnly = true)
+public class ReportService {
+    private final ReportRepository reports;
+
+    public ReportService(ReportRepository reports) {
+        this.reports = reports;
+    }
+
+    @Transactional
+    public ReportDetail submit(String key, List<String> ledger, List<String> settlement) {
+        if (key != null && !key.matches("[!-~]{1,128}")) {
+            throw new IllegalArgumentException("Idempotency-Key must be 1-128 visible ASCII characters");
+        }
+        var rows = ReconciliationService.reconcile(ledger, settlement);
+        String digest = fingerprint(ledger, settlement);
+        String requestKey = key == null ? "csv:" + digest : "key:" + key;
+        reports.lockRequest(requestKey);
+        var existing = reports.findByRequestKey(requestKey);
+        if (existing.isPresent()) {
+            if (!existing.get().matches(digest)) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "Key already used for different files");
+            }
+            return existing.get().detail();
+        }
+        return reports.save(new StoredReport(requestKey, digest, ReconciliationReport.from(rows))).detail();
+    }
+
+    // Validated CSV fields cannot contain a NUL. Normalize line endings for retries.
+    private static String fingerprint(List<String> ledger, List<String> settlement) {
+        try {
+            var hash = MessageDigest.getInstance("SHA-256");
+            hash.update(String.join("\n", ledger).getBytes(StandardCharsets.UTF_8));
+            hash.update((byte) 0);
+            return HexFormat.of().formatHex(hash.digest(String.join("\n", settlement).getBytes(StandardCharsets.UTF_8)));
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    public ReportDetail get(UUID id) {
+        return reports.findById(id).orElseThrow(() ->
+                new ResponseStatusException(HttpStatus.NOT_FOUND, "Report not found")).detail();
+    }
+
+    public PagedModel<ReportSummary> history(ReportStatus status, int page, int size) {
+        if (page < 0 || size < 1 || size > 100 || (long) page * size > Integer.MAX_VALUE) {
+            throw new IllegalArgumentException("Use a valid zero-based page and size 1-100");
+        }
+        var request = PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "createdAt", "id"));
+        var results = status == null ? reports.findAll(request) : reports.findByStatus(status, request);
+        return new PagedModel<>(results.map(StoredReport::summary));
+    }
+}

@@ -8,6 +8,15 @@ The Windows wrapper uses JDK 21 at `%USERPROFILE%\.jdks\payment-recon-21` when p
     $java = "$HOME\.jdks\payment-recon-21\bin\java.exe"
     & $java -jar target/payment-recon-1.0.0.jar samples/ledger.csv samples/settlement.csv
 
+## PostgreSQL setup
+
+The API and integration tests require PostgreSQL. This PC has a user-local PostgreSQL 17 cluster on 127.0.0.1 port 55432. Open a new PowerShell window to load the saved user environment variables. After a reboot, start the cluster before running Maven.
+
+    $root = "$env:LOCALAPPDATA\payment-recon"
+    & "$root\pgsql\bin\pg_ctl.exe" -D "$root\data" -l "$root\data\server.log" start
+
+On another machine, create databases `recon` and `recon_test` owned by a non-superuser login. Set `RECON_DB_USER` and `RECON_DB_PASSWORD` in the environment. Override `RECON_DB_URL` and `RECON_TEST_DB_URL` with separate JDBC URLs if needed. Tests write synthetic data to the test database. Flyway applies migrations from `src/main/resources/db/migration` on startup. Hibernate validates the schema. The standalone CLI still works without PostgreSQL.
+
 ## REST API
 
     .\mvnw.cmd spring-boot:run
@@ -18,10 +27,17 @@ Open [Swagger UI](http://localhost:8080/swagger-ui.html) or [OpenAPI JSON](http:
 
 Each file may contain up to 1 MiB, with a 3 MiB total request limit. Invalid CSV or missing files return 400, oversized uploads 413, and unsupported request types 415. Counts apply once per ID. The samples produce one match, two mismatches (currency or amount), one duplicate, one missing ledger entry and one missing settlement entry.
 
+POST returns the saved report with a UUID, creation time, status, counts and sorted results. Without a header, identical file pairs reuse the report, ignoring line ending differences. For explicit retries supply `-H "Idempotency-Key: batch-001"` (1–128 visible ASCII characters). Concurrent retries share one report. Reusing a key with changed valid files returns 409. Different explicit keys create separate reports. Keys are global and retained with the report. Keep secrets out of keys.
+
+    curl.exe http://localhost:8080/api/v1/reconciliations/{id}
+    curl.exe "http://localhost:8080/api/v1/reconciliations?status=HAS_EXCEPTIONS&page=0&size=20"
+
+Replace `{id}` with the returned UUID. Unknown IDs return 404. History returns summaries in `content` and pagination metadata in `page`, newest first. Page numbers start at 0 and size defaults to 20 (1–100). Omit status for all reports. `MATCHED` means zero exceptions, including header-only inputs. `HAS_EXCEPTIONS` includes any mismatch, duplicate or missing payment.
+
 ## CSV format and sample results
 
 For tests alone, run `.\mvnw.cmd test` (replaces `--test`). On Linux or macOS use `sh mvnw test`.
 
 Compare with samples/expected.csv. The sample has one match and five exceptions. P4 is duplicated even though absent from settlement. Fix duplicate references before interpreting a missing payment. Currency differences take precedence over amount differences.
 
-Input is deliberately narrow. UTF-8, exact header, no quotes, no whitespace, positive amounts with up to two decimals, INR/USD/EUR only. A bad row stops processing before output. IDs are case-sensitive. Both files must fit in memory. The sorted union costs O(n log n) time and O(n) memory. No persistence, authentication, FX conversion or real bank data. Use synthetic fixtures only.
+Input is deliberately narrow. UTF-8, exact header, no quotes, no whitespace, positive amounts with up to two decimals, INR/USD/EUR only. A bad row stops processing before output. IDs are case-sensitive. Both files must fit in memory. The sorted union costs O(n log n) time and O(n) memory. The API stores reports and transaction IDs with their outcomes. Raw CSV files are discarded. No authentication or FX conversion. Use synthetic fixtures only.
