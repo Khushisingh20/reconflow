@@ -1,5 +1,6 @@
 **
 !pom.xml
+!cloud/settings.xml
 !src/main/**
 !frontend/package.json
 !frontend/package-lock.json

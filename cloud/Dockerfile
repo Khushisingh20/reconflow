@@ -9,9 +9,11 @@ RUN npm run build
 FROM maven:3.9.9-eclipse-temurin-21 AS build
 WORKDIR /build
 COPY pom.xml .
+COPY cloud/settings.xml settings.xml
 COPY src/main/ src/main/
 COPY --from=ui /ui/dist/ src/main/resources/static/
-RUN --mount=type=cache,target=/root/.m2 mvn -B -ntp -Dmaven.test.skip=true package
+RUN --mount=type=cache,id=reconflow-cloud-google-central,target=/root/.m2/repository \
+    mvn -s settings.xml -B -ntp -Dmaven.test.skip=true package
 
 FROM eclipse-temurin:21-jre-alpine
 WORKDIR /app
