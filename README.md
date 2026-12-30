@@ -24,6 +24,8 @@ The dashboard below uses the included synthetic files. **950 of 1,000 IDs matche
 
 ## Docker quick start
 
+For a single-container, read-only recruiter demo, see the [Render and Neon guide](cloud/README.md). The steps below run the full local application.
+
 Use Docker with Linux containers and Compose v2 or later. On Windows 11, start Docker Desktop with WSL 2 and confirm `docker info` reports a running Linux engine. From the repository root, create the ignored `.env` **once** using [the template](.env.example). Skip this step if you already have one.
 
 ```powershell

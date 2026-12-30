@@ -20,7 +20,7 @@ export type HistoryPage = {
 
 const base = (import.meta.env.VITE_API_BASE_URL || '/api/v1').replace(/\/$/, '')
 const url = base + '/reconciliations'
-export type Account = {username:string; role:'ANALYST'|'REVIEWER'|'ADMIN'}
+export type Account = {username:string; role:'ANALYST'|'REVIEWER'|'ADMIN'|'DEMO'}
 let csrf = ''
 
 export async function session(signal?:AbortSignal):Promise<Account|null> {

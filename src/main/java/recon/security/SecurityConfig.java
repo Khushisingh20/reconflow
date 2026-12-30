@@ -1,6 +1,7 @@
 package recon.security;
 
 import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Profile;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
@@ -30,6 +31,7 @@ public class SecurityConfig {
     }
 
     @Bean
+    @Profile("!cloud")
     SecurityFilterChain api(HttpSecurity http, @Value("${server.servlet.session.cookie.name}") String cookie) throws Exception {
         // Vite and NGINX proxy /api on the same origin.
         return http

@@ -13,7 +13,8 @@ import { Exceptions, CasePage } from './Exceptions'
 
 const Dashboard = lazy(() => import('./Dashboard'))
 function App({user,logout}:{user:Account;logout:()=>void}){
-  const canUpload=user.role!=='REVIEWER'
+  const demo=user.role==='DEMO'
+  const canUpload=user.role==='ANALYST'||user.role==='ADMIN'
   const links = [
   {id:'dashboard', name:'Dashboard', Icon:LayoutDashboard},
   ...(canUpload?[{id:'new', name:'New reconciliation', Icon:FileUp}]:[]),
@@ -52,7 +53,7 @@ function App({user,logout}:{user:Account;logout:()=>void}){
         <div className="flex items-center gap-3 ml-auto">{view!=='new'&&<>
           <button className="btn" title="Refresh data" aria-label="Refresh data" onClick={()=>refresh(revision+1)}><RefreshCw size={16}/></button>
           {canUpload&&<a href="#new" className="btn primary"><Plus size={17}/>New reconciliation</a>}</>}
-          <Profile user={user} logout={logout}/>
+          {demo?<strong className="text-xs text-emerald-700">Read-only demo</strong>:<Profile user={user} logout={logout}/>}
         </div>
       </header>
       <main key={route+revision}><Suspense fallback={<div role="status" className="panel empty">Loading dashboard…</div>}>
@@ -63,7 +64,7 @@ function App({user,logout}:{user:Account;logout:()=>void}){
               <h2>Registered accounts by role</h2>
               <table><thead><tr><th>Role</th><th>Accounts</th></tr></thead>
                 <tbody>{counts.map(c=><tr key={c.role}><td>{c.role}</td><td>{c.count}</td></tr>)}</tbody>
-              </table></section>}</Load></>:<Dashboard canUpload={canUpload}/>}
+              </table></section>}</Load></>:<Dashboard canUpload={canUpload} demo={demo}/>}
       </Suspense></main>
     </div>
   </>

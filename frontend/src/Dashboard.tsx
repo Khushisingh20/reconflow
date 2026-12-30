@@ -47,21 +47,21 @@ function Charts({rows}: {rows:Summary[]}) {
   </div>
 }
 
-export default function Dashboard({canUpload}:{canUpload:boolean}){
+export default function Dashboard({canUpload,demo=false}:{canUpload:boolean;demo?:boolean}){
   const [days,setDays]=useState(30)
   const load=useCallback((signal:AbortSignal)=>{
     const start=new Date()
     start.setHours(0,0,0,0)
     start.setDate(start.getDate()-days+1)
-    return recent(start.getTime(),signal)
-  },[days])
+    return recent(demo?0:start.getTime(),signal)
+  },[days,demo])
   return <>
     <div className="heading"><div><h1>Dashboard</h1><p>Monitor payment reconciliation and exceptions.</p></div>
-      <label className="btn"><CalendarDays size={16}/><select aria-label="Date range" value={days} onChange={e=>setDays(+e.target.value)}>
+      {demo?<span className="muted">Synthetic data - All time</span>:<label className="btn"><CalendarDays size={16}/><select aria-label="Date range" value={days} onChange={e=>setDays(+e.target.value)}>
         {[7,30,90].map(d=><option key={d} value={d}>Last {d} days</option>)}
-      </select></label>
+      </select></label>}
     </div>
-    <WorkflowStats reviewer={!canUpload}/>
+    <WorkflowStats reviewer={!canUpload&&!demo}/>
     <Load load={load}>{rows=>rows.length ? <>
       <Metrics rows={rows}/><Charts rows={rows}/>
       <section className="panel"><div className="section-head"><h2>Recent reconciliations</h2><a href="#history">View all <ArrowRight size={15}/></a></div><Reports rows={rows.slice(0,5)}/></section>
