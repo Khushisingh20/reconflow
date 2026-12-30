@@ -1,5 +1,9 @@
 # ReconFlow
 
+**[Open the live demo](https://reconflow-1t0b.onrender.com/)** · [![ReconFlow CI](https://github.com/Khushisingh20/reconflow/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Khushisingh20/reconflow/actions/workflows/ci.yml)
+
+The public demo is read-only and uses synthetic data. After a period of inactivity, the first visit may take a little longer while the service wakes up.
+
 **Payment reconciliation and exception review** · [Quick start](#docker-quick-start) · [Architecture](docs/ARCHITECTURE.md) · [API](#api-summary) · [Testing](#testing)
 
 A ledger can show two postings for one payment while the settlement file shows only one. Choosing the first matching amount would hide the duplicate. ReconFlow compares both files by transaction ID, retains every occurrence and routes exceptions to an independent reviewer.
