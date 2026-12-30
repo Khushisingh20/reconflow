@@ -1,165 +1,245 @@
-# ReconFlow · Payment Reconciliation Platform
+# ReconFlow
 
-ReconFlow compares a payment ledger and settlement CSV using exact decimal comparison and deterministic ordering. The React dashboard and standalone Java CLI share the same reconciliation logic. No money moves.
+**Payment reconciliation and exception review** · [Quick start](#docker-quick-start) · [Architecture](docs/ARCHITECTURE.md) · [API](#api-summary) · [Testing](#testing)
 
-## Docker on Windows 11
+A ledger can show two postings for one payment while the settlement file shows only one. Choosing the first matching amount would hide the duplicate. ReconFlow compares both files by transaction ID, retains every occurrence and routes exceptions to an independent reviewer.
 
-The existing non-Docker setup remains available below. For containers, use Docker Desktop with Linux containers and Compose v2 or later. Before installing anything, check [Docker's Windows requirements](https://docs.docker.com/desktop/setup/install/windows-install/), including hardware virtualization, Windows version and WSL support. Run `wsl --version`, `docker version` and `docker compose version` in PowerShell. Start Docker Desktop and wait for the engine. A working `docker version` lists both client and server.
+The dashboard below uses the included synthetic files. **950 of 1,000 IDs matched.** The other 50 include ten examples of each exception type. Closing a case preserves the original match rate.
 
-### First start
+![ReconFlow dashboard showing 1,000 transactions, a 95% match rate and 50 exceptions](docs/screenshots/dashboard.png)
 
-From the repository root, use the variable names in [the environment template](.env.example). The following PowerShell creates a **new** ignored root `.env` with two independently generated passwords. Keep it private and retain it for the lifetime of the volume. If the file exists, preserve it and add missing settings manually.
+## Technology stack
 
-    if (Test-Path -LiteralPath .env) { throw 'Existing .env found. Keep the original credentials.' }
-    function New-ReconFlowSecret {
-        $bytes = New-Object byte[] 32
-        $rng = [Security.Cryptography.RandomNumberGenerator]::Create()
-        try { $rng.GetBytes($bytes) } finally { $rng.Dispose() }
-        [Convert]::ToBase64String($bytes)
-    }
-    $settings = @("RECONFLOW_POSTGRES_PASSWORD=$(New-ReconFlowSecret)",
-                  "RECONFLOW_APP_PASSWORD=$(New-ReconFlowSecret)",
-                  "RECONFLOW_PORT=8180")
-    New-Item -Path .env -ItemType File -Value ($settings -join "`n") -ErrorAction Stop | Out-Null
-    Remove-Variable settings
-    docker compose config --quiet
-    docker compose up --build
+- **Backend** — Java 21, Spring Boot, Spring Security and Maven
+- **Frontend** — React, TypeScript, Vite and Tailwind CSS
+- **Database** — PostgreSQL 17, Spring Data JPA, JDBC and Flyway
+- **Containers** — Docker, Docker Compose and NGINX
 
-Open [ReconFlow on Docker](http://127.0.0.1:8180) and register new accounts. Docker starts an independent database, so local users and reports are not copied. For background startup use `docker compose up --build -d --wait --wait-timeout 180`. Shell environment variables take precedence over the root `.env`. Never put passwords in the frontend environment or share rendered Compose configuration.
+## What you can do
 
-### Architecture and storage
+- Upload a ledger and settlement CSV. Retry the same upload without creating a second report for the same account.
+- Search transactions, filter by outcome and inspect both sides of a discrepancy. Export the full report or all exceptions as `id,status` CSV.
+- Investigate an exception, assign a reviewer and follow corrections through a chronological audit trail.
+- Browse paginated report history and track workload separately from financial outcomes.
 
-    Browser on 127.0.0.1:8180
-      -> unprivileged NGINX :8080 (React assets and /api/ proxy)
-        -> Spring Boot :8080 (Java 21, non-root, Flyway)
-          -> PostgreSQL 17 :5432 (private network, reconflow_pgdata)
+## Docker quick start
 
-Only NGINX publishes a loopback port. NGINX and the API share the web network. Only the API and PostgreSQL share the internal data network. PostgreSQL initializes a restricted application login on first startup. The API uses its own password, separate from the database administrator password. Compose waits for database readiness and the API's internal `/healthz` database check before starting NGINX. Sessions use the separate HttpOnly cookie `RECONFLOW_DOCKER_SESSION`. Same-origin API calls retain CSRF and role checks. The named volume is independent of Windows PostgreSQL and survives container replacement. No source trees or local role tools are mounted into the application containers.
+Use Docker with Linux containers and Compose v2 or later. On Windows 11, start Docker Desktop with WSL 2 and confirm `docker info` reports a running Linux engine. From the repository root, create the ignored `.env` **once** using [the template](.env.example). Skip this step if you already have one.
 
-### Docker workflow check
+```powershell
+Copy-Item .env.example .env -Confirm
+```
 
-Register two accounts you control and sign out. To provision the reviewer, stop the API so existing sessions cannot retain old roles. Use the database operator console from the repository root.
+Set `RECONFLOW_POSTGRES_PASSWORD` and `RECONFLOW_APP_PASSWORD` to different randomly generated values. Keep them private. The first initializes PostgreSQL and the second authenticates the application role. Change `RECONFLOW_PORT` if 8180 is occupied.
 
-    docker compose stop backend
-    docker compose exec postgres psql -U postgres -d reconflow
+```sh
+docker compose config --quiet
+docker compose up --build -d --wait --wait-timeout 240
+docker compose ps
+```
 
-Inside psql, replace the example username with the verified lowercase account. Confirm exactly one updated row. For an admin test, use ADMIN on a separate verified account.
+Open `http://127.0.0.1:8180`, create an account and choose **New reconciliation**. Download the [demo ledger](frontend/public/samples/demo-ledger.csv) and [demo settlement](frontend/public/samples/demo-settlement.csv), upload both and run the comparison. The [sign-in screen](docs/screenshots/login.png) and [filtered report](docs/screenshots/report.png) show what to expect.
 
-    UPDATE app_account SET role='REVIEWER' WHERE username='local_reviewer';
-    \q
+Only NGINX publishes a loopback port. PostgreSQL uses the separate `reconflow_pgdata` volume. Use `docker compose stop` to pause and `docker compose up -d --wait` to resume. Retain the same project name and credentials. Editing `.env` alone does not rotate passwords in an existing volume.
 
-Run `docker compose up -d --wait`, then follow **Exception resolution** below. Record the report ID and original match rate. Run `docker compose stop` followed by `docker compose up -d --wait`. Sign in again and confirm that the same report, audit events and match rate remain. Sessions are intentionally in memory.
+For startup, port or database issues, see [Troubleshooting](docs/TROUBLESHOOTING.md).
 
-### Operations and troubleshooting
+## Reconciliation rules
 
-- After a Windows restart, open Docker Desktop, wait for `docker info --format '{{.OSType}}'` to return `linux`, then run `docker compose up -d --wait --wait-timeout 180` from this folder. Reuse the existing `.env` and volume.
-- If WSL 2 reports virtualization unavailable after enabling Virtual Machine Platform, check Windows Event Viewer → Windows Logs → Setup for successful feature activation. If servicing is still pending, save your work and use **Update and restart** when offered. A WSL 1 warning alone does not prevent this WSL 2 setup.
-- Use `docker compose ps` and `docker compose logs --tail=100 postgres backend frontend` to diagnose startup. A 502 can occur while the API restarts. Check its health and retry.
-- If 8180 is busy, change only `RECONFLOW_PORT` in the root `.env`, then run `docker compose up -d`. Use plain HTTP on loopback. The existing 4173, 5173, 8081 and 55432 ports are independent.
-- Database initialization runs once per empty volume. Changing a password in `.env` alone does not rotate a stored password. Restore the previous value or arrange a coordinated database password change. Keep the Compose project name stable to reuse the same volume.
-- Use `docker compose stop` to stop services. `docker compose down` removes the containers and project networks while preserving the named volume. Avoid volume deletion and pruning.
+Both inputs must be UTF-8 files with the exact header below. Each file is limited to 1 MiB and the multipart request to 3 MiB.
 
-### Continuous integration
+```csv
+id,currency,amount
+RF-0096,USD,7612.24
+```
 
-[GitHub Actions](.github/workflows/ci.yml) runs on pushes and pull requests with read-only repository contents access. Parallel jobs verify Java 21 against disposable PostgreSQL 17, run npm tests and a production build, and build both images with Compose. Maven and npm cache dependencies by their manifests. The container job uses generated credentials and a separate runner project. Its [smoke test](.github/scripts/compose_smoke.py) checks NGINX, sessions, access boundaries, upload, rejection, resubmission, approval and persistence after a stack restart. It compares the entire saved report with the original. No images are published and no deployment runs.
+IDs are case-sensitive, 1–64 characters and start with an ASCII letter or digit. Remaining characters may also include `_` and `-`. Currency must be INR, USD or EUR. Amounts must be positive with at most 14 integer digits and two decimal places. Quotes, extra whitespace and malformed rows cause the entire upload to fail. Header-only files are valid.
 
-## Local dashboard (without Docker)
+The [comparison service](src/main/java/recon/service/ReconciliationService.java) groups occurrences by ID and walks the sorted union. The first applicable rule wins.
 
-Start PostgreSQL as described below. In a new PowerShell window at the project root, run the API on the dashboard's default local target.
+| Priority | Condition | Result |
+| --- | --- | --- |
+| 1 | More than one occurrence on either side | `DUPLICATE_ID` |
+| 2 | ID appears only in settlement | `MISSING_LEDGER` |
+| 3 | ID appears only in the ledger | `MISSING_SETTLEMENT` |
+| 4 | Currencies differ | `CURRENCY_MISMATCH` |
+| 5 | Amounts differ numerically | `AMOUNT_MISMATCH` |
+| 6 | Both currency and amount agree | `MATCH` |
 
-    .\mvnw.cmd spring-boot:run "-Dspring-boot.run.arguments=--server.address=127.0.0.1 --server.port=8081"
+The service checks `a.amount().compareTo(b.amount()) == 0`. This compares numeric values, so `10` and `10.00` match. `BigDecimal.equals()` also checks scale and would return `false` for this pair. The signed difference is ledger minus settlement only for one record per side in the same currency. For example, RF-0096 has USD 7,612.24 against USD 7,614.58, a difference of **−2.34 USD**. Each ID contributes once to the counts.
 
-In another terminal, use Node.js 22.12+ and npm.
+![Transaction details for RF-0100 showing both ledger occurrences and one settlement](docs/screenshots/transaction-details.png)
 
-    cd frontend
-    npm.cmd ci
-    npm.cmd run dev
+## Maker-checker workflow
 
-Open [ReconFlow](http://127.0.0.1:5173). New reconciliation offers templates and a synthetic demo pair with 1,000 distinct IDs, 950 matches and 10 of each exception type. Dashboard totals count transaction results across reports in the selected local calendar period. History includes all dates.
+Each unmatched ID opens one case. The analyst documents the proposed action. The assigned reviewer checks the evidence and can return the case for correction. ReconFlow records the decision but does not post journals or move money.
 
-Select a transaction to inspect every source occurrence. Export all CSV includes the whole report. Export exceptions CSV includes all non-matches across pages. Both preserve the CLI's `id,status` format regardless of active filters.
+```mermaid
+stateDiagram-v2
+    [*] --> OPEN : Unmatched ID
+    OPEN --> PENDING_REVIEW : Analyst submits comments and reviewer
+    PENDING_REVIEW --> REJECTED : Reviewer gives a reason
+    REJECTED --> PENDING_REVIEW : Analyst corrects and resubmits
+    PENDING_REVIEW --> RESOLVED : Reviewer approves
+    RESOLVED --> [*]
+```
 
-POST and detail GET results include `ledger` and `settlement` arrays with currency and decimal amount strings. An empty array means the ID was absent. Reports created before Flyway V2 retain their original results without source arrays. The signed `difference` is ledger minus settlement using BigDecimal, returned as a decimal string only for a single record per side in the same currency. Otherwise it is null.
+In the demo, the [analyst investigates RF-0100](docs/screenshots/investigation.png). The [reviewer requests the journal reference](docs/screenshots/review.png) before approving the corrected proposal. The five events below include the original opening and preserve both submissions.
 
-Vite proxies same-origin `/api` requests in development and preview, so Spring needs no cross-origin permissions. To use a different backend, copy `frontend/.env.example` to `frontend/.env.local`, set `API_TARGET` to the backend origin and restart Vite. `VITE_API_BASE_URL` sets the browser API prefix at build time (default `/api/v1`). Never put credentials in frontend variables.
+![Completed audit history for RF-0100 with rejection, correction and approval](docs/screenshots/audit-history.png)
 
-Run `npm.cmd test` and `npm.cmd run build` in `frontend`. Use `npm.cmd run preview` to check the production build on port 4173.
+## Authentication and authorization
 
-## Accounts and local role testing
+Spring Security uses BCrypt password hashes, server-side sessions, HttpOnly cookies with SameSite Strict and CSRF protection. Registration creates an ANALYST. The API rejects role fields at registration and has no role-change endpoint. Reports, exports and retry keys are scoped to the owner. Unowned historical reports remain inaccessible.
 
-Choose **Create account**, enter a unique username and a password of at least 12 characters (maximum 72 UTF-8 bytes), then sign in. The profile menu shows your role and lets you sign out. Registration always creates an ANALYST. Credentials are hashed with BCrypt. There is no browser or HTTP operation for granting roles.
-
-| Role | Allowed actions |
+| Role | Permissions |
 | --- | --- |
-| ANALYST | Upload, inspect and export own reports. Investigate and submit own exceptions. |
-| REVIEWER | Read and export own reports. Review only assigned exceptions from other users. |
-| ADMIN | Upload, inspect and export own reports. See own cases and aggregate account counts. No submission or decision rights. |
+| ANALYST | Upload, read and export own reports. Submit and correct own exceptions. |
+| REVIEWER | Read and export own reports. Inspect only assigned cases from others and approve or reject them. |
+| ADMIN | Upload, read and export own reports. View own exceptions and aggregate account counts. No workflow decisions. |
 
-Reports, history, exports and financial metrics stay private to their owner. A reviewer can inspect the payments and audit history for an assigned exception without accessing the originating report or its other transactions. Reports that predate authentication stay in PostgreSQL with no owner and are inaccessible through the API.
+**Try both roles.** Register two synthetic accounts you control. Sign out, stop the API to discard existing sessions and open the database console.
 
-For local testing, register three distinct accounts you control. Upload the sample pair in each before changing roles so the reviewer has a report. Verify each username, sign out and **stop the API** to discard all active sessions. As the local database operator, use the same database environment variables as the API. Replace the two example usernames below with the exact lowercase names you registered. Never promote an account you have not verified.
+```sh
+docker compose stop backend
+docker compose exec postgres psql -U postgres -d reconflow
+```
 
-    $java = "$HOME\.jdks\payment-recon-21\bin\java.exe"
-    $driver = (Get-ChildItem "$HOME\.m2\repository\org\postgresql\postgresql\*\postgresql-*.jar" | Sort-Object LastWriteTime -Descending | Select-Object -First 1).FullName
-    & $java -cp $driver tools/SetLocalRole.java local_reviewer REVIEWER
-    & $java -cp $driver tools/SetLocalRole.java local_admin ADMIN
+Replace the example with the verified lowercase reviewer username. Confirm that exactly one row changed. Use a third verified account for ADMIN testing.
 
-Restart the API and use separate browser profiles. The reviewer should have no upload action. The admin should see Accounts. Copy a report URL between accounts and confirm the other account gets a not-found response. Restore both roles to ANALYST using the same stopped-server procedure. The utility uses local PostgreSQL only and requires the Maven JDBC dependency from the build.
+```sql
+UPDATE app_account SET role = 'REVIEWER' WHERE username = 'local_reviewer';
+```
 
-Keep the browser and API on one origin through Vite. Session cookies are HttpOnly and SameSite Strict. Use `RECON_SESSION_TIMEOUT` to override the 30-minute inactivity timeout and `RECON_COOKIE_SECURE=true` for HTTPS. Local HTTP uses the default false. Session state is in memory and signing in again is required after API restarts.
+Exit with `\q` and run `docker compose up -d --wait`. Use separate browser profiles. Submit RF-0100 from **Exceptions**, reject it with a reason in **Review queue**, then correct, resubmit and approve. Verify that the reviewer cannot open the analyst's report URL.
 
-## Exception resolution
+## Architecture
 
-Flyway V4 opens one case per unmatched transaction ID on owned reports, including existing reports. An initial SYSTEM event marks case creation. Workflow counts cover all dates and reflect owned cases for analysts and admins, or assigned cases for reviewers. Resolving a case leaves the original records, exception CSV, financial counts and match rate unchanged.
+```mermaid
+flowchart LR
+    B["Browser"] --> N["NGINX"]
+    N -->|Static assets| UI["React · TypeScript"]
+    N -->|/api/| API["Spring Boot · Java 21"]
+    API -->|JPA and JDBC| DB[("PostgreSQL 17")]
+    API -->|Flyway migrations| DB
+    CLI["Java CLI"] --> R["Reconciliation service"]
+    API --> R
+```
 
-1. Set up separate analyst and reviewer accounts as above. As the analyst, upload the two CSVs in `samples`. Open **Exceptions**, search for P4 and inspect both ledger occurrences.
-2. Enter the investigation and proposed resolution, select the reviewer and submit. OPEN becomes PENDING_REVIEW.
-3. In the reviewer profile, open **Review queue**. Select the case, choose Reject, provide a reason and confirm. The queue defaults to pending cases. Choose all workflow statuses to see previous decisions.
-4. As the analyst, open the REJECTED case, correct the proposal and resubmit. Reassigning removes the former reviewer's access. As the assigned reviewer, confirm approval. RESOLVED is final.
-5. Verify five chronological events and an unchanged 1/6 match rate for the sample report. To test stale decisions, load the same pending case in two tabs before confirming. Only one decision can commit. Refresh after a conflict.
+The frontend uses Vite, Tailwind CSS, Recharts and Lucide. Maven builds the CLI and Spring Boot API. Spring Data JPA and Hibernate persist reports. JDBC handles the scoped workflow queries and locks. See [architecture notes](docs/ARCHITECTURE.md) for transaction boundaries, concurrency and trade-offs.
 
-The [Swagger UI](http://127.0.0.1:8081/swagger-ui.html) documents the endpoints under `/api/v1/exceptions`. GET the collection with optional `q` (transaction ID), `status`, `reason`, `page` and `size`. GET `/stats`, `/reviewers` (analysts only) or `/{id}` for supporting records and events. POST `/{id}/submit` with version, reviewer and comments. POST `/{id}/decision` with version, decision (APPROVE or REJECT) and comments. Use the version from the current case. Rejections require a reason. Comments are limited to 2,000 characters. The API returns 409 on stale decisions and 404 for cases outside the caller's scope.
+### Database model
 
-Run `.\mvnw.cmd test` with the separate test database, then `npm.cmd test` and `npm.cmd run build` in `frontend`. Workflow tests cover isolation, version conflicts, simultaneous decisions, immutable audit events and preservation of the original report.
+The [Flyway migrations](src/main/resources/db/migration) define these six application tables. The diagram shows selected columns. The result-to-case foreign key pairs the report ID with its transaction ID. Source occurrences link directly to the report so repeated IDs can be retained.
 
-## Java CLI
+```mermaid
+erDiagram
+    app_account |o--o{ reconciliation : owns
+    reconciliation ||--o{ transaction_result : summarizes
+    reconciliation ||--o{ source_payment : retains
+    transaction_result ||--o| exception_case : opens
+    app_account |o--o{ exception_case : reviews
+    exception_case ||--|{ exception_event : records
+    app_account {
+        varchar username PK
+        varchar password_hash
+        varchar role
+    }
+    reconciliation {
+        uuid id PK
+        varchar owner_name FK
+        varchar request_key
+        varchar fingerprint
+        varchar status
+        timestamptz created_at
+    }
+    transaction_result {
+        uuid reconciliation_id PK, FK
+        integer position PK
+        varchar id
+        varchar status
+    }
+    source_payment {
+        uuid reconciliation_id PK, FK
+        integer position PK
+        varchar transaction_id
+        boolean ledger
+        varchar currency
+        varchar amount
+    }
+    exception_case {
+        uuid id PK
+        uuid report_id FK
+        varchar transaction_id FK
+        varchar reviewer FK
+        varchar status
+        integer version
+    }
+    exception_event {
+        uuid case_id PK, FK
+        integer version PK
+        varchar actor
+        timestamptz occurred_at
+        varchar previous_status
+        varchar new_status
+        varchar reviewer
+        text comments
+    }
+```
 
-The Windows wrapper uses JDK 21 at `%USERPROFILE%\.jdks\payment-recon-21` when present. Elsewhere set JAVA_HOME to JDK 21. In PowerShell, build both JARs and run the tests with the Maven Wrapper. The first build downloads Maven and dependencies.
+## API summary
 
-    .\mvnw.cmd clean package
-    $java = "$HOME\.jdks\payment-recon-21\bin\java.exe"
-    & $java -jar target/payment-recon-1.0.0.jar samples/ledger.csv samples/settlement.csv
+Paths below are relative to `/api/v1`. Retain the session cookie and send the session's `csrf` value as `X-CSRF-TOKEN` on each POST. Refresh the token after login. Swagger UI is available directly on the local Spring server at `http://127.0.0.1:8081/swagger-ui.html`.
 
-## PostgreSQL setup
+| Method and path | Purpose |
+| --- | --- |
+| `GET /auth/session` | Current identity, role and CSRF token |
+| `POST /auth/register` · `POST /auth/login` · `POST /auth/logout` | JSON registration, form login and session invalidation |
+| `POST /reconciliations` | Compare multipart `ledger` and `settlement` files |
+| `GET /reconciliations` · `GET /reconciliations/{id}` | Paged summaries filtered by status, or one complete report |
+| `GET /exceptions` · `GET /exceptions/{id}` | Search by `q`, `status` and `reason`, or inspect evidence and events |
+| `GET /exceptions/stats` · `GET /exceptions/reviewers` | Scoped counts and eligible reviewers |
+| `POST /exceptions/{id}/submit` | Current version, reviewer and required comments |
+| `POST /exceptions/{id}/decision` | Current version, APPROVE or REJECT and a required reason for rejection |
+| `GET /admin/accounts` | Account counts by role |
 
-The API and integration tests require PostgreSQL. This PC has a user-local PostgreSQL 17 cluster on 127.0.0.1 port 55432. Open a new PowerShell window to load the saved user environment variables. After a reboot, start the cluster before running Maven.
+Lists use zero-based `page` and `size` from 1 to 100. Uploads default to a fingerprint of both files. Reusing an explicit `Idempotency-Key` with different valid inputs returns 409. A stale case version also returns 409. CSV exports are generated in the browser after a fresh report access check.
 
-    $root = "$env:LOCALAPPDATA\payment-recon"
-    & "$root\pgsql\bin\pg_ctl.exe" -D "$root\data" -l "$root\data\server.log" start
+## Local development
 
-On another machine, create databases `recon` and `recon_test` owned by a non-superuser login. Set `RECON_DB_USER` and `RECON_DB_PASSWORD` in the environment. Override `RECON_DB_URL` and `RECON_TEST_DB_URL` with separate JDBC URLs if needed. Tests write synthetic data to the test database. Flyway applies migrations from `src/main/resources/db/migration` on startup. Hibernate validates the schema. The standalone CLI still works without PostgreSQL.
+Install JDK 21, Node.js 22.12+ with npm and PostgreSQL 17. Set `JAVA_HOME` and provision separate `recon` and `recon_test` databases owned by a non-superuser login. Set `RECON_DB_USER` and `RECON_DB_PASSWORD` in your environment. The default database host is `127.0.0.1:55432`. For another port, set `RECON_DB_URL` and `RECON_TEST_DB_URL` to distinct PostgreSQL JDBC URLs.
 
-## Standalone REST API (default port 8080)
+Run these PowerShell commands in separate terminals. On macOS or Linux use `./mvnw` and `npm`.
 
-    .\mvnw.cmd spring-boot:run
+```powershell
+.\mvnw.cmd spring-boot:run "-Dspring-boot.run.arguments=--server.address=127.0.0.1 --server.port=8081"
+```
 
-Open [Swagger UI](http://localhost:8080/swagger-ui.html) or [OpenAPI JSON](http://localhost:8080/v3/api-docs). Use the dashboard for authenticated requests. API clients must retain the session cookie. GET `/api/v1/auth/session` returns the current username, role and CSRF token. Send the `csrf` value in `X-CSRF-TOKEN` on every POST. Register using JSON at `/api/v1/auth/register`, then POST form-encoded `username` and `password` to `/api/v1/auth/login`. Fetch the session again after login to refresh the token. POST `/api/v1/auth/logout` to invalidate the session.
+```powershell
+cd frontend
+npm.cmd ci
+npm.cmd run dev
+```
 
-POST `/api/v1/reconciliations` accepts multipart fields `ledger` and `settlement`.
+Open `http://127.0.0.1:5173`. Vite proxies same-origin requests to the API. See [frontend configuration](frontend/.env.example) for overrides. Keep credentials out of browser variables. For local role changes, stop the API and use the SQL above on the development database or the [local JDBC utility](tools/SetLocalRole.java).
 
-Each file may contain up to 1 MiB, with a 3 MiB total request limit. Invalid CSV or missing files return 400, oversized uploads 413, and unsupported request types 415. Counts apply once per ID. The samples produce one match, two mismatches (currency or amount), one duplicate, one missing ledger entry and one missing settlement entry.
+## Testing
 
-POST returns the saved report with a UUID, creation time, status, counts and sorted results. Without a header, identical file pairs reuse the report, ignoring line ending differences. For explicit retries supply `-H "Idempotency-Key: batch-001"` (1–128 visible ASCII characters). Concurrent retries share one report. Reusing a key with changed valid files returns 409. Different explicit keys create separate reports. Keys are scoped to the signed-in user and retained with the report. Keep secrets out of keys.
+Run from the project root. The backend suite applies migrations and writes synthetic rows to the test database. Check the database URL first.
 
-    GET /api/v1/reconciliations/{id}
-    GET /api/v1/reconciliations?status=HAS_EXCEPTIONS&page=0&size=20
+```powershell
+.\mvnw.cmd verify
+java -jar target/payment-recon-1.0.0.jar samples/ledger.csv samples/settlement.csv
+cd frontend
+npm.cmd test
+npm.cmd run build
+```
 
-Replace `{id}` with the returned UUID. Unknown IDs return 404. History returns summaries in `content` and pagination metadata in `page`, newest first. Page numbers start at 0 and size defaults to 20 (1–100). Omit status for all reports. `MATCHED` means zero exceptions, including header-only inputs. `HAS_EXCEPTIONS` includes any mismatch, duplicate or missing payment.
+Compare CLI output with [expected.csv](samples/expected.csv). JUnit 5 and MockMvc cover matching, permissions, retries and concurrent decisions. Vitest and React Testing Library cover filtering, uploads, sessions and workflow forms. The [CI workflow](.github/workflows/ci.yml) defines separate backend, frontend and container jobs. The [Compose smoke test](.github/scripts/compose_smoke.py) checks the report and audit sequence after a restart.
 
-## CSV format and sample results
+## Limitations and next steps
 
-For tests alone, run `.\mvnw.cmd test` (replaces `--test`). On Linux or macOS use `sh mvnw test`.
-
-Compare with samples/expected.csv. The sample has one match and five exceptions. P4 is duplicated even though absent from settlement. Fix duplicate references before interpreting a missing payment. Currency differences take precedence over amount differences.
-
-Input is deliberately narrow. UTF-8, exact header, no quotes, no whitespace, positive amounts with up to two decimals, INR/USD/EUR only. A bad row stops processing before output. IDs are case-sensitive. Both files must fit in memory. The sorted union costs O(n log n) time and O(n) memory. The API stores reports, outcomes and parsed payment records. Raw CSV files are discarded. No FX conversion. Use synthetic fixtures only.
+- Files are processed in memory. Larger imports would need streaming and server-side transaction pagination.
+- Matching requires exact IDs and supports three currencies. FX conversion and partial settlements are outside the current rules.
+- API restarts invalidate sessions. Shared sessions and managed role provisioning would be needed for a multi-instance deployment.
+- Use synthetic data only. The audit trail records decisions within the application and does not verify external accounting entries.
