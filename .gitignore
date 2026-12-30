@@ -1,6 +1,7 @@
 *.class
 target/
 .env*
+!.env.example
 .idea/
 .vscode/
 local/

@@ -23,10 +23,11 @@ const url = base + '/reconciliations'
 export type Account = {username:string; role:'ANALYST'|'REVIEWER'|'ADMIN'}
 let csrf = ''
 
-export async function session():Promise<Account|null> {
-  const response = await fetch(base+'/auth/session',{cache:'no-store'})
+export async function session(signal?:AbortSignal):Promise<Account|null> {
+  const response = await fetch(base+'/auth/session',{cache:'no-store',signal})
   if (!response.ok) throw new Error('Unable to check your session.')
   const data = await response.json()
+  signal?.throwIfAborted()
   csrf = data.csrf
   return data.username ? {username:data.username, role:data.role} : null
 }

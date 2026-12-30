@@ -1,0 +1,58 @@
+name: reconflow
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: reconflow
+      POSTGRES_PASSWORD: ${RECONFLOW_POSTGRES_PASSWORD:?Set RECONFLOW_POSTGRES_PASSWORD in .env}
+      RECONFLOW_APP_PASSWORD: ${RECONFLOW_APP_PASSWORD:?Set RECONFLOW_APP_PASSWORD in .env}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./docker/init.sql:/docker-entrypoint-initdb.d/10-reconflow.sql:ro
+    networks: [data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d reconflow"]
+      interval: 5s
+      timeout: 4s
+      retries: 20
+      start_period: 10s
+
+  backend:
+    build: .
+    environment:
+      RECON_DB_URL: jdbc:postgresql://postgres:5432/reconflow
+      RECON_DB_USER: reconflow_app
+      RECON_DB_PASSWORD: ${RECONFLOW_APP_PASSWORD:?Set RECONFLOW_APP_PASSWORD in .env}
+      SERVER_SERVLET_SESSION_COOKIE_NAME: RECONFLOW_DOCKER_SESSION
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks: [web, data]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
+      interval: 5s
+      timeout: 4s
+      retries: 24
+      start_period: 30s
+
+  frontend:
+    build: ./frontend
+    ports:
+      - "127.0.0.1:${RECONFLOW_PORT:-8180}:8080"
+    depends_on:
+      backend:
+        condition: service_healthy
+    networks: [web]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/index.html"]
+      interval: 5s
+      timeout: 4s
+      retries: 10
+
+networks:
+  web:
+  data:
+    internal: true
+
+volumes:
+  pgdata:

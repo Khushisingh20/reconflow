@@ -2,7 +2,68 @@
 
 ReconFlow compares a payment ledger and settlement CSV using exact decimal comparison and deterministic ordering. The React dashboard and standalone Java CLI share the same reconciliation logic. No money moves.
 
-## Local dashboard
+## Docker on Windows 11
+
+The existing non-Docker setup remains available below. For containers, use Docker Desktop with Linux containers and Compose v2 or later. Before installing anything, check [Docker's Windows requirements](https://docs.docker.com/desktop/setup/install/windows-install/), including hardware virtualization, Windows version and WSL support. Run `wsl --version`, `docker version` and `docker compose version` in PowerShell. Start Docker Desktop and wait for the engine. A working `docker version` lists both client and server.
+
+### First start
+
+From the repository root, use the variable names in [the environment template](.env.example). The following PowerShell creates a **new** ignored root `.env` with two independently generated passwords. Keep it private and retain it for the lifetime of the volume. If the file exists, preserve it and add missing settings manually.
+
+    if (Test-Path -LiteralPath .env) { throw 'Existing .env found. Keep the original credentials.' }
+    function New-ReconFlowSecret {
+        $bytes = New-Object byte[] 32
+        $rng = [Security.Cryptography.RandomNumberGenerator]::Create()
+        try { $rng.GetBytes($bytes) } finally { $rng.Dispose() }
+        [Convert]::ToBase64String($bytes)
+    }
+    $settings = @("RECONFLOW_POSTGRES_PASSWORD=$(New-ReconFlowSecret)",
+                  "RECONFLOW_APP_PASSWORD=$(New-ReconFlowSecret)",
+                  "RECONFLOW_PORT=8180")
+    New-Item -Path .env -ItemType File -Value ($settings -join "`n") -ErrorAction Stop | Out-Null
+    Remove-Variable settings
+    docker compose config --quiet
+    docker compose up --build
+
+Open [ReconFlow on Docker](http://127.0.0.1:8180) and register new accounts. Docker starts an independent database, so local users and reports are not copied. For background startup use `docker compose up --build -d --wait --wait-timeout 180`. Shell environment variables take precedence over the root `.env`. Never put passwords in the frontend environment or share rendered Compose configuration.
+
+### Architecture and storage
+
+    Browser on 127.0.0.1:8180
+      -> unprivileged NGINX :8080 (React assets and /api/ proxy)
+        -> Spring Boot :8080 (Java 21, non-root, Flyway)
+          -> PostgreSQL 17 :5432 (private network, reconflow_pgdata)
+
+Only NGINX publishes a loopback port. NGINX and the API share the web network. Only the API and PostgreSQL share the internal data network. PostgreSQL initializes a restricted application login on first startup. The API uses its own password, separate from the database administrator password. Compose waits for database readiness and the API's internal `/healthz` database check before starting NGINX. Sessions use the separate HttpOnly cookie `RECONFLOW_DOCKER_SESSION`. Same-origin API calls retain CSRF and role checks. The named volume is independent of Windows PostgreSQL and survives container replacement. No source trees or local role tools are mounted into the application containers.
+
+### Docker workflow check
+
+Register two accounts you control and sign out. To provision the reviewer, stop the API so existing sessions cannot retain old roles. Use the database operator console from the repository root.
+
+    docker compose stop backend
+    docker compose exec postgres psql -U postgres -d reconflow
+
+Inside psql, replace the example username with the verified lowercase account. Confirm exactly one updated row. For an admin test, use ADMIN on a separate verified account.
+
+    UPDATE app_account SET role='REVIEWER' WHERE username='local_reviewer';
+    \q
+
+Run `docker compose up -d --wait`, then follow **Exception resolution** below. Record the report ID and original match rate. Run `docker compose stop` followed by `docker compose up -d --wait`. Sign in again and confirm that the same report, audit events and match rate remain. Sessions are intentionally in memory.
+
+### Operations and troubleshooting
+
+- After a Windows restart, open Docker Desktop, wait for `docker info --format '{{.OSType}}'` to return `linux`, then run `docker compose up -d --wait --wait-timeout 180` from this folder. Reuse the existing `.env` and volume.
+- If WSL 2 reports virtualization unavailable after enabling Virtual Machine Platform, check Windows Event Viewer → Windows Logs → Setup for successful feature activation. If servicing is still pending, save your work and use **Update and restart** when offered. A WSL 1 warning alone does not prevent this WSL 2 setup.
+- Use `docker compose ps` and `docker compose logs --tail=100 postgres backend frontend` to diagnose startup. A 502 can occur while the API restarts. Check its health and retry.
+- If 8180 is busy, change only `RECONFLOW_PORT` in the root `.env`, then run `docker compose up -d`. Use plain HTTP on loopback. The existing 4173, 5173, 8081 and 55432 ports are independent.
+- Database initialization runs once per empty volume. Changing a password in `.env` alone does not rotate a stored password. Restore the previous value or arrange a coordinated database password change. Keep the Compose project name stable to reuse the same volume.
+- Use `docker compose stop` to stop services. `docker compose down` removes the containers and project networks while preserving the named volume. Avoid volume deletion and pruning.
+
+### Continuous integration
+
+[GitHub Actions](.github/workflows/ci.yml) runs on pushes and pull requests with read-only repository contents access. Parallel jobs verify Java 21 against disposable PostgreSQL 17, run npm tests and a production build, and build both images with Compose. Maven and npm cache dependencies by their manifests. The container job uses generated credentials and a separate runner project. Its [smoke test](.github/scripts/compose_smoke.py) checks NGINX, sessions, access boundaries, upload, rejection, resubmission, approval and persistence after a stack restart. It compares the entire saved report with the original. No images are published and no deployment runs.
+
+## Local dashboard (without Docker)
 
 Start PostgreSQL as described below. In a new PowerShell window at the project root, run the API on the dashboard's default local target.
 

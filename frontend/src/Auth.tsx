@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { ArrowLeftRight, ArrowRight, ChevronDown, LockKeyhole, LogOut, UserRound } from 'lucide-react'
 import { authenticate, session, type Account } from './api'
 
@@ -70,28 +70,34 @@ export function Auth({children}:{children:(user:Account,logout:()=>void)=>ReactN
   const [expired,setExpired]=useState(false)
   const [failed,setFailed]=useState(false)
   const [version,refresh]=useState(0)
+  const channel=useRef<BroadcastChannel|null>(null)
+  const notifyOthers=useRef(false)
   const check=()=>refresh(n=>n+1)
   useEffect(()=>{
-    let active=true
-    session().then(next=>{
-      if(!active)return
+    const controller=new AbortController()
+    session(controller.signal).then(next=>{
+      if(controller.signal.aborted)return
       setFailed(false)
       if(user&&!next)setExpired(true)
       setUser(next)
-    }).catch(()=>{if(active)setFailed(true)})
-    return ()=>{active=false}
+      // Refresh the session cookie and CSRF token before other tabs request them.
+      if(notifyOthers.current){
+        notifyOthers.current=false
+        channel.current?.postMessage('changed')
+      }
+    }).catch(()=>{if(!controller.signal.aborted)setFailed(true)})
+    return ()=>controller.abort()
   },[version])
   useEffect(()=>{
-    const channel=new BroadcastChannel('reconflow-session')
-    channel.onmessage=()=>{setUser(undefined);check()}
+    const updates=new BroadcastChannel('reconflow-session')
+    channel.current=updates
+    updates.onmessage=()=>{setUser(undefined);check()}
     window.addEventListener('session-check',check)
     window.addEventListener('focus',check)
-    return ()=>{channel.close();window.removeEventListener('session-check',check);window.removeEventListener('focus',check)}
+    return ()=>{updates.close();window.removeEventListener('session-check',check);window.removeEventListener('focus',check)}
   },[])
   function changed(){
-    const channel=new BroadcastChannel('reconflow-session')
-    channel.postMessage('changed')
-    channel.close()
+    notifyOthers.current=true
     setUser(undefined);setExpired(false);check()
   }
   async function logout(){

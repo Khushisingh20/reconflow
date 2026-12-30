@@ -1,0 +1,70 @@
+name: ReconFlow CI
+
+'on':
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+          cache-dependency-path: pom.xml
+      - name: Verify against disposable PostgreSQL 17
+        run: |
+          export POSTGRES_PASSWORD="$(openssl rand -hex 32)"
+          echo "::add-mask::$POSTGRES_PASSWORD"
+          docker run -d --name recon-test -e POSTGRES_PASSWORD -e POSTGRES_DB=recon_test \
+            -p 127.0.0.1:5432:5432 postgres:17-alpine
+          timeout 90 bash -c 'until docker exec recon-test pg_isready -h 127.0.0.1 -U postgres -d recon_test; do sleep 2; done'
+          RECON_DB_USER=postgres RECON_DB_PASSWORD="$POSTGRES_PASSWORD" \
+            RECON_TEST_DB_URL=jdbc:postgresql://127.0.0.1:5432/recon_test ./mvnw -B -ntp verify
+
+  frontend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - run: npm test
+      - run: npm run build
+
+  containers:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      COMPOSE_PROJECT_NAME: reconflow-ci-${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Build both images and verify the private stack
+        run: |
+          export RECONFLOW_POSTGRES_PASSWORD="$(openssl rand -hex 32)"
+          export RECONFLOW_APP_PASSWORD="$(openssl rand -hex 32)"
+          echo "::add-mask::$RECONFLOW_POSTGRES_PASSWORD"
+          echo "::add-mask::$RECONFLOW_APP_PASSWORD"
+          docker compose config --quiet
+          docker compose up --build -d --wait --wait-timeout 180
+          python3 .github/scripts/compose_smoke.py

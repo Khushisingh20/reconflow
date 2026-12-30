@@ -1,6 +1,7 @@
 package recon.security;
 
 import org.springframework.context.annotation.Bean;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -29,12 +30,12 @@ public class SecurityConfig {
     }
 
     @Bean
-    SecurityFilterChain api(HttpSecurity http) throws Exception {
-        // Vite proxies /api on the same origin. No cross-origin credentials are allowed.
+    SecurityFilterChain api(HttpSecurity http, @Value("${server.servlet.session.cookie.name}") String cookie) throws Exception {
+        // Vite and NGINX proxy /api on the same origin.
         return http
                 .requestCache(cache -> cache.disable())
                 .authorizeHttpRequests(auth -> auth
-                        .requestMatchers(HttpMethod.GET, "/api/v1/auth/session", "/swagger-ui.html",
+                        .requestMatchers(HttpMethod.GET, "/healthz", "/api/v1/auth/session", "/swagger-ui.html",
                                 "/swagger-ui/**", "/v3/api-docs", "/v3/api-docs/**").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/v1/auth/register").anonymous()
                         .requestMatchers(HttpMethod.GET, "/api/v1/exceptions/reviewers").hasRole("ANALYST")
@@ -53,7 +54,7 @@ public class SecurityConfig {
                         .successHandler((req, res, auth) -> res.setStatus(204))
                         .failureHandler((req, res, e) -> res.setStatus(401)))
                 .logout(logout -> logout.logoutUrl("/api/v1/auth/logout")
-                        .deleteCookies("RECONFLOW_SESSION")
+                        .deleteCookies(cookie)
                         .logoutSuccessHandler((req, res, auth) -> res.setStatus(204)))
                 .build();
     }

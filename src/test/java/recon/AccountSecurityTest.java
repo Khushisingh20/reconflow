@@ -28,6 +28,13 @@ class AccountSecurityTest {
     @Autowired ObjectMapper json;
 
     @Test
+    void readinessDoesNotCreateSessions() throws Exception {
+        var result = mvc.perform(get("/healthz")).andExpect(status().isOk())
+                .andExpect(content().string("ok")).andReturn();
+        assertNull(result.getRequest().getSession(false));
+    }
+
+    @Test
     void registrationLoginAndLogout() throws Exception {
         String name = "u" + UUID.randomUUID();
         String secret = UUID.randomUUID().toString();

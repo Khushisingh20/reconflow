@@ -33,6 +33,34 @@ it('validates confirmation and sends registration without a role',async()=>{
   expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual({username:'new_analyst',password})
 })
 
+it('loads one fresh session before notifying other tabs after login',async()=>{
+  const notify=vi.fn()
+  const created=vi.fn()
+  vi.stubGlobal('BroadcastChannel',class {
+    constructor(){created()}
+    postMessage=notify
+    close(){}
+  })
+  let finish!:(response:Response)=>void
+  const pending=new Promise<Response>(resolve=>{finish=resolve})
+  const fetch=vi.fn()
+    .mockResolvedValueOnce(Response.json({username:null,csrf:'initial'}))
+    .mockResolvedValueOnce(new Response(null,{status:204}))
+    .mockReturnValueOnce(pending)
+  vi.stubGlobal('fetch',fetch)
+  render(<Auth>{user=><p>Signed in as {user.username}</p>}</Auth>)
+  fireEvent.change(await screen.findByLabelText('Username'),{target:{value:'analyst'}})
+  fireEvent.change(screen.getByLabelText('Password'),{target:{value:crypto.randomUUID()}})
+  fireEvent.click(screen.getByRole('button',{name:'Sign in'}))
+  await waitFor(()=>expect(fetch).toHaveBeenCalledTimes(3))
+  expect(notify).not.toHaveBeenCalled()
+  finish(Response.json({username:'analyst',role:'ANALYST',csrf:'fresh'}))
+  await screen.findByText('Signed in as analyst')
+  expect(created).toHaveBeenCalledOnce()
+  expect(notify).toHaveBeenCalledOnce()
+  expect(fetch).toHaveBeenCalledTimes(3)
+})
+
 it('removes protected content when a session expires',async()=>{
   vi.stubGlobal('fetch',vi.fn()
     .mockResolvedValueOnce(Response.json({username:'user',role:'ANALYST',csrf:'a'}))
